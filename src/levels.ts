@@ -119,6 +119,32 @@ export async function generateLevel(seed: string, twist: boolean): Promise<Level
   return backup.lv;
 }
 
+/**
+ * A fixed, gentle level for practice mode: open space, a few asteroids, and a
+ * planet and a sun to place. It never changes, so players can learn on it.
+ */
+export function practiceLevel(): Level {
+  const lv: Level = {
+    L: { x: 160, y: 1030 },
+    a: -1.0,
+    home: { x: 790, y: 300 },
+    rocks: [
+      { x: 560, y: 720, r: 16, s: 11 },
+      { x: 330, y: 420, r: 14, s: 12 },
+      { x: 820, y: 640, r: 18, s: 13 },
+    ],
+    neb: null,
+    fixed: [],
+    inv: ['planet', 'sun'],
+  };
+  const rng = seedRng('practice');
+  for (let s = 0; s < 4000 && !lv.sol; s++) {
+    const pl = randomPlacement(lv, rng);
+    if (pl.length && simulate(lv, pl).o === 'land') lv.sol = pl;
+  }
+  return lv;
+}
+
 /** The day's three levels. Repulsor "twist" days happen about 30% of the time. */
 export async function generateDay(date: string, onProgress?: (done: number) => void): Promise<Level[]> {
   const twist = seedRng(date + 'twist')() < 0.3;

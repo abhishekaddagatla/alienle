@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LEG_POINTS } from '../src/config';
-import { generateDay, validPos } from '../src/levels';
+import { generateDay, practiceLevel, validPos } from '../src/levels';
 import { simulate } from '../src/physics';
 import { dayNumber, previousDay } from '../src/storage';
 
@@ -31,6 +31,15 @@ describe('daily levels', () => {
 
   it('does not land without help', async () => {
     const [lv] = await generateDay('2027-02-03');
+    expect(simulate(lv, []).o).not.toBe('land');
+  });
+});
+
+describe('practice level', () => {
+  it('has a route that lands and needs at least one object', () => {
+    const lv = practiceLevel();
+    expect(lv.sol).toBeDefined();
+    expect(simulate(lv, lv.sol!).o).toBe('land');
     expect(simulate(lv, []).o).not.toBe('land');
   });
 });

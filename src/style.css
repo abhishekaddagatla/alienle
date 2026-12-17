@@ -18,6 +18,10 @@ main{flex:1;min-height:0;display:flex;flex-direction:column;gap:12px;margin-top:
 #stage{position:relative}
 #cv{display:block;width:100%;height:100%;touch-action:none}
 #panel{display:flex;flex-direction:column;gap:10px}
+#modes{display:flex;gap:2px;padding:3px;border:1px solid var(--line);border-radius:10px}
+#modes button{flex:1;min-height:40px;border:0;border-radius:7px;background:none;color:var(--mute);font-weight:500;font-size:14px}
+#modes button[aria-pressed=true]{background:rgba(255,255,255,.08);color:var(--ink)}
+#legs[hidden]{display:none}
 #legs{display:flex;gap:4px;border-bottom:1px solid var(--line)}
 .leg{flex:1;min-height:44px;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;background:none;color:var(--mute);font-weight:500;font-size:14px;padding:4px 6px;line-height:1.2}
 .leg small{display:block;font-size:13px;font-variant-numeric:tabular-nums;opacity:.8}

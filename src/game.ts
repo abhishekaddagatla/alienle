@@ -1,14 +1,14 @@
 import {
   CAUSE, COLOR, EMOJI, FONT, H, K, LEG_POINTS, LY, PREV, RING_NAME, W, type Kind,
 } from './config';
-import { generateDay, validPos } from './levels';
+import { generateDay, practiceLevel, validPos } from './levels';
 import { simulate, type Level, type Placed, type SimResult } from './physics';
 import {
   drawBody, drawCross, drawLabel, drawRings, drawRock, drawShip, iconCanvas, makeStarfield, reduceMotion,
 } from './render';
-import { noise, setSoundOn, soundOn, tone, unlockAudio, vibrate } from './audio';
+import { setSoundOn, sfx, soundOn, unlockAudio, vibrate } from './audio';
 import {
-  dayNumber, pad, previousDay, store, todayStr, type DayState, type LegResult,
+  dayNumber, pad, previousDay, store, todayStr, type DayState, type LegResult, type LegState,
 } from './storage';
 
 /* ---------- DOM ---------- */
@@ -41,6 +41,17 @@ let pulses: { x: number; y: number; l: number }[] = [];
 let popups: Popup[] = [];
 let flights: Record<number, SimResult> = {};
 let stats = store.stats();
+let mode: 'daily' | 'practice' = 'daily';
+const practice = {
+  level: practiceLevel(),
+  leg: { placed: [], done: false, res: null } as LegState,
+  tries: 0,
+  best: 0,
+};
+/** The level and leg currently on screen (a daily leg or the practice level). */
+const lvNow = (): Level => (mode === 'practice' ? practice.level : levels![cur]);
+const legNow = (): LegState => (mode === 'practice' ? practice.leg : day.legs[cur]);
+const flightKey = () => (mode === 'practice' ? -1 : cur);
 let scale = 0.5, dpr = 1;
 
 const fmt = (n: number) => n.toLocaleString('en-US');
@@ -48,6 +59,7 @@ const dayTotal = () => day.legs.reduce((a, g) => a + (g.done && g.res ? g.res.sc
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 function saveDay(): void {
+  if (mode === 'practice') { practice.leg.placed = placed; return; }
   day.legs[cur].placed = placed;
   store.saveDay(day);
 }
@@ -75,7 +87,7 @@ function draw(t: number): void {
   c.beginPath(); c.roundRect(0.5 / scale, 0.5 / scale, W - 1 / scale, H - 1 / scale, 12 / scale); c.stroke();
   if (!levels) return;
 
-  const lv = levels[cur], leg = day.legs[cur];
+  const lv = lvNow(), leg = legNow();
   if (lv.neb) {
     const n = lv.neb, g = c.createRadialGradient(n.x, n.y, n.r * 0.1, n.x, n.y, n.r);
     g.addColorStop(0, 'rgba(178,140,255,.32)'); g.addColorStop(0.7, 'rgba(255,143,184,.14)'); g.addColorStop(1, 'rgba(255,143,184,0)');
@@ -117,7 +129,7 @@ function draw(t: number): void {
     strokePath(fly.r.P, n, 'rgba(200,255,220,.9)', 3);
     ship = { x: fly.r.P[(n - 1) * 2], y: fly.r.P[(n - 1) * 2 + 1], P: fly.r.P, n };
   } else if (leg.done && leg.res && !showSolution) {
-    const r = flights[cur] ?? (flights[cur] = simulate(lv, leg.placed, true));
+    const r = flights[flightKey()] ?? (flights[flightKey()] = simulate(lv, leg.placed, true));
     strokePath(r.P!, r.cnt, 'rgba(200,255,220,.6)', 3);
     const ex = r.P![(r.cnt - 1) * 2], ey = r.P![(r.cnt - 1) * 2 + 1];
     if (r.o === 'land') ship = { x: ex, y: ey, P: r.P!, n: r.cnt };
@@ -193,7 +205,7 @@ function frame(ms: number): void {
       fly.zp = nz;
       const stack = popups.filter((q) => q.j === j).length;
       popups.push({ j, x: sx, y: sy - K[k].r - 24 - stack * 34, txt: `+${inc} ${RING_NAME[b]}`, c: COLOR[k], l: 1.6 });
-      tone(440 + b * 140, 0.16, 'triangle', 0.09);
+      sfx.ring(b);
     }
     if (fly.idx >= fly.r.cnt - 1) finishFlight();
   }
@@ -213,6 +225,13 @@ function layout(): void {
 }
 
 /* ---------- panel ---------- */
+function renderModes(): void {
+  document.querySelectorAll<HTMLButtonElement>('#modes button').forEach((b) => {
+    b.setAttribute('aria-pressed', String(b.dataset.m === mode));
+  });
+  $('legs').hidden = mode === 'practice';
+}
+
 function renderLegs(): void {
   $('legs').innerHTML = day.legs.map((g, i) =>
     `<button class="leg" data-i="${i}" aria-current="${i === cur}">Leg ${i + 1}<small>${g.done && g.res ? `${g.res.sc} pts` : i === cur ? 'Now' : 'Ready'}</small></button>`,
@@ -220,7 +239,7 @@ function renderLegs(): void {
 }
 
 function renderTray(): void {
-  const lv = levels![cur], leg = day.legs[cur], used = new Set(placed.map((p) => p.i));
+  const lv = lvNow(), leg = legNow(), used = new Set(placed.map((p) => p.i));
   const tray = $('tray');
   tray.innerHTML = '';
   lv.inv.forEach((k, i) => {
@@ -241,7 +260,7 @@ function renderTray(): void {
 }
 
 function renderCard(): void {
-  const leg = day.legs[cur], card = $('card');
+  const leg = legNow(), card = $('card');
   if (!leg.done || !leg.res || fly) { card.hidden = true; return; }
   const r = leg.res;
   card.hidden = false;
@@ -251,20 +270,26 @@ function renderCard(): void {
   $('sub').textContent = `${CAUSE[r.o]}${miss} · Home +${r.hp} · Zones +${r.zp}`;
   const sol = $<HTMLButtonElement>('solB');
   sol.textContent = showSolution ? 'Show my flight' : 'Show a route that works';
-  sol.hidden = r.o === 'land' || !levels![cur].sol;
-  $('nextB').textContent = day.legs.some((g) => !g.done) ? 'Next leg' : 'See results';
+  sol.hidden = r.o === 'land' || !lvNow().sol;
+  $('nextB').textContent = mode === 'practice' ? 'Try again' : day.legs.some((g) => !g.done) ? 'Next leg' : 'See results';
 }
 
 function refresh(): void {
-  preview = day.legs[cur].done ? null : simulate(levels![cur], placed, true);
-  renderLegs(); renderTray(); renderCard();
-  $('story').textContent = day.legs[cur].done
-    ? `Leg ${cur + 1} of 3 complete.`
-    : `Leg ${cur + 1} of 3. Place your objects, check the preview, then launch.`;
+  preview = legNow().done ? null : simulate(lvNow(), placed, true);
+  renderModes(); renderLegs(); renderTray(); renderCard();
+  if (mode === 'practice') {
+    const record = practice.tries ? ` Tries: ${practice.tries} · Best: ${practice.best}.` : '';
+    $('story').textContent = `Practice. Launch as many times as you like; nothing here counts toward your streak.${record}`;
+  } else {
+    $('story').textContent = day.legs[cur].done
+      ? `Leg ${cur + 1} of 3 complete.`
+      : `Leg ${cur + 1} of 3. Place your objects, check the preview, then launch.`;
+  }
 }
 
 function goLeg(i: number): void {
   if (fly) return;
+  mode = 'daily';
   cur = i;
   placed = (day.legs[i].placed ?? []).map((p) => ({ ...p }));
   showSolution = false;
@@ -273,6 +298,25 @@ function goLeg(i: number): void {
 }
 
 function changed(): void { saveDay(); refresh(); }
+
+function setMode(m: 'daily' | 'practice'): void {
+  if (fly || m === mode || !levels) return;
+  if (m === 'daily') { goLeg(cur); return; }
+  mode = 'practice';
+  placed = practice.leg.placed.map((p) => ({ ...p }));
+  showSolution = false;
+  solutionRun = null;
+  refresh();
+}
+
+function retryPractice(): void {
+  practice.leg = { placed: practice.leg.placed, done: false, res: null };
+  placed = practice.leg.placed.map((p) => ({ ...p }));
+  delete flights[-1];
+  showSolution = false;
+  solutionRun = null;
+  refresh();
+}
 
 /* ---------- input ---------- */
 function toWorld(cx: number, cy: number) {
@@ -290,7 +334,7 @@ function startDrag(e: PointerEvent, i: number, from: Drag['from'], orig: Placed 
 }
 
 function autoPlace(i: number): Placed | null {
-  const lv = levels![cur], k = lv.inv[i];
+  const lv = lvNow(), k = lv.inv[i];
   for (let r = 0; r < 600; r += 30) {
     for (let a = 0; a < 12; a++) {
       const x = W / 2 + Math.cos(a * Math.PI / 6 + i) * r, y = H / 2 + Math.sin(a * Math.PI / 6 + i) * r;
@@ -300,8 +344,8 @@ function autoPlace(i: number): Placed | null {
   return null;
 }
 
-function placeSound(): void { tone(300, 0.12, 'sine', 0.12); vibrate(10); }
-function returnSound(): void { tone(240, 0.1, 'triangle', 0.08); }
+function placeSound(): void { sfx.place(); vibrate(10); }
+function returnSound(): void { sfx.back(); }
 
 function endDrag(e: PointerEvent): void {
   if (!drag || e.pointerId !== drag.id) return;
@@ -335,8 +379,8 @@ function bindInput(): void {
   cv.addEventListener('pointerdown', (e) => {
     unlockAudio();
     if (fly) { fly.fast = true; return; }
-    if (!levels || day.legs[cur].done) return;
-    const w = toWorld(e.clientX, e.clientY), lv = levels[cur];
+    if (!levels || legNow().done) return;
+    const w = toWorld(e.clientX, e.clientY), lv = lvNow();
     const reach = e.pointerType === 'mouse' ? 10 : 26;
     let best = -1, bestD = 1e9;
     placed.forEach((p, j) => {
@@ -348,20 +392,20 @@ function bindInput(): void {
     const o = placed.splice(best, 1)[0];
     const d = startDrag(e, o.i, 'board', o);
     Object.assign(d, { on: true, x: o.x, y: o.y, ok: true, inside: true, dx: o.x - w.x, dy: o.y - w.y });
-    tone(520, 0.08, 'triangle', 0.08);
+    sfx.pick();
   });
 
   addEventListener('pointermove', (e) => {
     if (!drag || e.pointerId !== drag.id || !levels) return;
     if (!drag.on && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 7) return;
-    if (!drag.on) { drag.on = true; tone(520, 0.08, 'triangle', 0.08); }
+    if (!drag.on) { drag.on = true; sfx.pick(); }
     // On touch screens, float the object above the finger so it stays visible.
     const lift = drag.touch && drag.from !== 'board' ? 70 : 0;
     const w = toWorld(e.clientX, e.clientY - lift);
     if (drag.from === 'board') { w.x += drag.dx; w.y += drag.dy; }
     drag.x = w.x; drag.y = w.y;
     drag.inside = w.x > 0 && w.x < W && w.y > 0 && w.y < H;
-    drag.ok = drag.inside && validPos(levels[cur], placed, levels[cur].inv[drag.i], w.x, w.y);
+    drag.ok = drag.inside && validPos(lvNow(), placed, lvNow().inv[drag.i], w.x, w.y);
   });
   addEventListener('pointerup', endDrag);
   addEventListener('pointercancel', endDrag);
@@ -372,12 +416,18 @@ function bindInput(): void {
     if (b) goLeg(Number(b.dataset.i));
   });
   $('launch').addEventListener('click', launch);
+  $('modes').addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>('button[data-m]');
+    if (b) setMode(b.dataset.m as 'daily' | 'practice');
+  });
   $('solB').addEventListener('click', () => {
     showSolution = !showSolution;
-    if (showSolution && !solutionRun && levels![cur].sol) solutionRun = simulate(levels![cur], levels![cur].sol!, true);
+    const lv = lvNow();
+    if (showSolution && !solutionRun && lv.sol) solutionRun = simulate(lv, lv.sol, true);
     renderCard();
   });
   $('nextB').addEventListener('click', () => {
+    if (mode === 'practice') { retryPractice(); return; }
     const n = day.legs.findIndex((g) => !g.done);
     if (n < 0) openStats(); else goLeg(n);
   });
@@ -385,11 +435,10 @@ function bindInput(): void {
 
 /* ---------- flight ---------- */
 function launch(): void {
-  if (fly || !levels || day.legs[cur].done) return;
+  if (fly || !levels || legNow().done) return;
   unlockAudio();
-  fly = { r: simulate(levels[cur], placed, true), idx: 0, fast: false, ei: 0, zp: 0, zs: 0 };
-  noise(0.9, 0.18, 600);
-  tone(180, 0.9, 'sawtooth', 0.05, 520);
+  fly = { r: simulate(lvNow(), placed, true), idx: 0, fast: false, ei: 0, zp: 0, zs: 0 };
+  sfx.launch();
   renderTray();
   $('card').hidden = true;
 }
@@ -399,13 +448,14 @@ function finishFlight(): void {
   const r = fly.r;
   fly = null;
   const res: LegResult = { o: r.o, d: Math.round(r.d * 10) / 10, zp: r.zp, hp: r.hp, sc: r.sc };
-  day.legs[cur] = { placed, done: true, res };
-  flights[cur] = r;
+  if (mode === 'practice') practice.leg = { placed, done: true, res };
+  else day.legs[cur] = { placed, done: true, res };
+  flights[flightKey()] = r;
   const x = r.P![(r.cnt - 1) * 2], y = r.P![(r.cnt - 1) * 2 + 1];
   if (r.o === 'land') {
-    const { home } = levels[cur];
+    const { home } = lvNow();
     pulses.push({ ...home, l: 1 }, { ...home, l: 1.5 });
-    [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.35, 'sine', 0.12, 0, i * 0.1));
+    sfx.land();
     vibrate([20, 40, 20]);
   } else {
     if (r.o !== 'drift' && r.o !== 'lost') {
@@ -414,9 +464,15 @@ function finishFlight(): void {
         const a = Math.random() * 7, v = 60 + Math.random() * 220;
         particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, l: 0.6 + Math.random() * 0.6, r: 3 + Math.random() * 4, c: i % 3 ? col : '#fff' });
       }
-      noise(0.5, 0.25, r.o === 'eaten' ? 200 : 1400);
-    } else tone(400, 0.8, 'sine', 0.08, 120);
+      if (r.o === 'eaten') sfx.swallowed(); else sfx.crash();
+    } else sfx.drift();
     vibrate(40);
+  }
+  if (mode === 'practice') {
+    practice.tries++;
+    practice.best = Math.max(practice.best, r.sc);
+    refresh();
+    return;
   }
   store.saveDay(day);
   if (day.legs.every((g) => g.done)) {
@@ -492,7 +548,7 @@ function bindModals(): void {
   });
   $('helpB').addEventListener('click', () => open('helpM'));
   $('statB').addEventListener('click', openStats);
-  $('sndB').addEventListener('click', () => { unlockAudio(); updateSound(!soundOn()); tone(660, 0.1, 'sine', 0.1); });
+  $('sndB').addEventListener('click', () => { unlockAudio(); updateSound(!soundOn()); sfx.toggle(); });
 
   const objects: [Kind | 'rock' | 'neb', string, string][] = [
     ['planet', 'Planet', 'Medium pull, short range. Good for gentle curves.'],
