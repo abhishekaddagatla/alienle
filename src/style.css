@@ -18,10 +18,19 @@ main{flex:1;min-height:0;display:flex;flex-direction:column;gap:12px;margin-top:
 #stage{position:relative}
 #cv{display:block;width:100%;height:100%;touch-action:none}
 #panel{display:flex;flex-direction:column;gap:10px}
-#modes{display:flex;gap:6px}
-#modes button{flex:1;display:flex;align-items:center;gap:10px;min-height:48px;padding:6px 12px;border:1px solid var(--line);border-radius:10px;background:none;color:var(--mute);text-align:left}
+/* Mode switch: a slide-out drawer on phones and tablets, a fixed left column on desktop. */
+#drawerB{grid-column:1;justify-self:start;display:flex;align-items:center;gap:8px;height:44px;padding:0 14px 0 10px;border:1px solid var(--line);border-radius:8px;background:none;font-weight:500;font-size:14px}
+#drawerB:hover{background:var(--glass)}
+#drawerB svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round}
+#modes{position:fixed;top:0;left:0;bottom:0;z-index:6;width:min(80vw,280px);display:flex;flex-direction:column;gap:8px;padding:max(16px,env(safe-area-inset-top)) 14px 16px max(14px,env(safe-area-inset-left));background:#18181b;border-right:1px solid var(--line);transform:translateX(-102%);visibility:hidden;transition:transform .32s cubic-bezier(.22,.8,.24,1),visibility 0s linear .32s}
+#modes.open{transform:none;visibility:visible;transition:transform .32s cubic-bezier(.22,.8,.24,1)}
+#modesT{margin:4px 2px 6px;color:var(--mute);font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase}
+#modes button{flex:none;display:flex;align-items:center;gap:10px;min-height:56px;padding:6px 12px;border:1px solid var(--line);border-radius:10px;background:none;color:var(--mute);text-align:left}
 #modes button:hover{color:var(--ink);background:var(--glass)}
 #modes button[aria-pressed=true]{background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.22);color:var(--ink)}
+#modes #railB{display:none}
+#scrim{position:fixed;inset:0;z-index:5;background:rgba(0,0,0,.55);opacity:0;pointer-events:none;transition:opacity .3s ease}
+#scrim.on{opacity:1;pointer-events:auto}
 #modes svg{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
 #modes b{display:block;font-weight:600;font-size:14px;line-height:1.2}
 #modes small{display:block;color:var(--mute);font-size:12px;line-height:1.25;white-space:nowrap;font-variant-numeric:tabular-nums}
@@ -73,10 +82,19 @@ pre{background:#0d0d0f;border:1px solid var(--line);border-radius:8px;padding:10
 .cd{font-weight:600;font-variant-numeric:tabular-nums;color:var(--ink)}
 .note{color:var(--mute);font-size:13px}
 @media (min-width:880px) and (min-aspect-ratio:1/1){
- main{flex-direction:row;gap:28px}
- #modes{flex-direction:column;width:176px;flex:none;justify-content:flex-start;padding:4px 24px 0 0;border-right:1px solid var(--line)}
- #modes button{flex:none;min-height:56px}
- #panel{width:320px;flex:none;justify-content:center}
+ /* Three fixed columns: the sidebar animates inside its own column, so the map never moves. */
+ main{display:grid;grid-template-columns:var(--side) minmax(0,1fr) var(--side);gap:28px;--side:clamp(240px,24vw,320px)}
+ #drawerB,#scrim,#modesT{display:none}
+ #modes{position:static;z-index:auto;visibility:visible;transform:none;background:none;justify-self:start;width:min(100%,220px);gap:6px;padding:4px 24px 0 0;border-right:1px solid var(--line);overflow:hidden;transition:width .32s cubic-bezier(.22,.8,.24,1),padding .32s cubic-bezier(.22,.8,.24,1)}
+ #modes button{overflow:hidden}
+ #modes button>span{white-space:nowrap;transition:opacity .2s ease .1s,transform .32s cubic-bezier(.22,.8,.24,1)}
+ #modes #railB{display:grid;flex:none;min-height:0;place-items:center;width:46px;height:40px;padding:0;margin-bottom:6px;border:0;border-radius:8px;background:none;color:var(--mute)}
+ #modes #railB:hover{color:var(--ink);background:var(--glass)}
+ #railB .chev{transition:transform .32s cubic-bezier(.22,.8,.24,1);transform-origin:14.5px 12px}
+ #modes.collapsed{width:62px;padding-right:16px}
+ #modes.collapsed button>span{opacity:0;transform:translateX(-6px);transition:opacity .12s ease,transform .32s cubic-bezier(.22,.8,.24,1)}
+ #modes.collapsed #railB .chev{transform:scaleX(-1)}
+ #panel{justify-content:center}
  #trayRow{flex-direction:column}
  #tray{flex-direction:column;overflow:visible}
 }
@@ -85,8 +103,7 @@ pre{background:#0d0d0f;border:1px solid var(--line);border-radius:8px;padding:10
  #tray{justify-content:center}
  .chip{padding:4px 12px 4px 4px;gap:6px}
  .chip small{display:none}
- #modes small{display:none}
- #modes button{min-height:44px;justify-content:center}
  #panel{gap:8px}
 }
-@media (prefers-reduced-motion:reduce){#load i b{transition:none}}
+#modes.still,#modes.still *{transition:none!important}
+@media (prefers-reduced-motion:reduce){#load i b,#modes,#modes *,#scrim{transition:none!important}}

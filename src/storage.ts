@@ -33,6 +33,8 @@ export const store = {
   saveSound: (on: boolean) => set('sound', on),
   seenHelp: () => !!get<number>('seen'),
   markHelpSeen: () => set('seen', 1),
+  railCollapsed: () => !!get<boolean>('rail'),
+  saveRailCollapsed: (v: boolean) => set('rail', v),
 };
 
 const pad = (n: number) => String(n).padStart(2, '0');

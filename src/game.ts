@@ -226,10 +226,11 @@ function layout(): void {
 
 /* ---------- panel ---------- */
 function renderModes(): void {
-  document.querySelectorAll<HTMLButtonElement>('#modes button').forEach((b) => {
+  document.querySelectorAll<HTMLButtonElement>('#modes button[data-m]').forEach((b) => {
     b.setAttribute('aria-pressed', String(b.dataset.m === mode));
   });
   $('legs').hidden = mode === 'practice';
+  $('drawerL').textContent = mode === 'practice' ? 'Practice' : 'Today';
   const done = day.legs.filter((g) => g.done).length;
   const total = day.legs.reduce((t, g) => t + (g.res?.sc ?? 0), 0);
   $('todaySub').textContent = done === 3 ? `${total.toLocaleString('en-US')} / 1,500` : done ? `${done} of 3 legs done` : 'Daily puzzle';
@@ -419,9 +420,41 @@ function bindInput(): void {
     if (b) goLeg(Number(b.dataset.i));
   });
   $('launch').addEventListener('click', launch);
+  const rail = $('modes'), railB = $('railB');
+  const setRail = (collapsed: boolean) => {
+    rail.classList.toggle('collapsed', collapsed);
+    const label = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
+    railB.setAttribute('aria-expanded', String(!collapsed));
+    railB.setAttribute('aria-label', label);
+    railB.title = label;
+  };
+  // Restore the saved state without animating, then allow transitions.
+  rail.classList.add('still');
+  setRail(store.railCollapsed());
+  requestAnimationFrame(() => requestAnimationFrame(() => rail.classList.remove('still')));
+  railB.addEventListener('click', () => {
+    const collapsed = !rail.classList.contains('collapsed');
+    setRail(collapsed);
+    store.saveRailCollapsed(collapsed);
+  });
+  // Phones and tablets: the mode switch slides in from the left.
+  const drawerB = $('drawerB'), scrim = $('scrim');
+  const drawer = (open: boolean) => {
+    rail.classList.toggle('open', open);
+    scrim.classList.toggle('on', open);
+    drawerB.setAttribute('aria-expanded', String(open));
+    if (open) rail.querySelector<HTMLElement>('button[aria-pressed=true]')?.focus();
+    else if (rail.contains(document.activeElement)) drawerB.focus();
+  };
+  drawerB.addEventListener('click', () => drawer(!rail.classList.contains('open')));
+  scrim.addEventListener('click', () => drawer(false));
+  addEventListener('keydown', (e) => { if (e.key === 'Escape' && rail.classList.contains('open')) drawer(false); });
+  matchMedia('(min-width:880px) and (min-aspect-ratio:1/1)').addEventListener('change', () => drawer(false));
   $('modes').addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>('button[data-m]');
-    if (b) setMode(b.dataset.m as 'daily' | 'practice');
+    if (!b) return;
+    setMode(b.dataset.m as 'daily' | 'practice');
+    if (rail.classList.contains('open')) setTimeout(() => drawer(false), 120);
   });
   $('solB').addEventListener('click', () => {
     showSolution = !showSolution;

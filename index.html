@@ -13,6 +13,7 @@
 <body>
 <div id="app">
  <header>
+  <button id="drawerB" aria-controls="modes" aria-expanded="false" aria-label="Choose mode"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span id="drawerL">Today</span></button>
   <div id="brand"><h1>alienle</h1><span id="meta"></span></div>
   <div class="icons">
    <button class="ib" id="helpB" aria-label="How to play"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01"/></svg></button>
@@ -22,8 +23,10 @@
  </header>
  <main>
   <nav id="modes" aria-label="Mode">
-   <button data-m="daily" aria-pressed="true"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg><span><b>Today</b><small id="todaySub">Daily puzzle</small></span></button>
-   <button data-m="practice" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r=".5"/></svg><span><b>Practice</b><small>Unlimited tries</small></span></button>
+   <p id="modesT">Mode</p>
+   <button id="railB" aria-label="Collapse sidebar" aria-expanded="true" title="Collapse sidebar"><svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M9.5 4.5v15"/><path class="chev" d="M15.5 10l-2 2 2 2"/></svg></button>
+   <button data-m="daily" aria-pressed="true" title="Today"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg><span><b>Today</b><small id="todaySub">Daily puzzle</small></span></button>
+   <button data-m="practice" aria-pressed="false" title="Practice"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r=".5"/></svg><span><b>Practice</b><small>Unlimited tries</small></span></button>
   </nav>
   <section id="wrap">
    <div id="stage">
@@ -45,6 +48,7 @@
    </div>
   </aside>
  </main>
+ <div id="scrim"></div>
 </div>
 
 <div class="modal" id="helpM" hidden>
