@@ -22,7 +22,15 @@ interface Flight { r: SimResult; idx: number; fast: boolean; ei: number; zp: num
 interface Drag {
   i: number; from: 'tray' | 'chip' | 'board'; orig: Placed | null; sx: number; sy: number;
   on: boolean; x: number; y: number; dx: number; dy: number; ok: boolean; inside: boolean; touch: boolean; id: number;
+  /** Finger/cursor position in world units, and the current (eased) offset of the object from it. */
+  fx: number; fy: number; ox: number; oy: number;
+  /** True once the finger has actually moved (a plain tap never lifts the object). */
+  moved: boolean;
 }
+
+/** How far above the finger (in screen pixels) a dragged object floats on touch screens. */
+const TOUCH_LIFT = 72;
+let previewKey = '';
 interface Particle { x: number; y: number; vx: number; vy: number; l: number; r: number; c: string }
 interface Popup { j: number; x: number; y: number; txt: string; c: string; l: number }
 
@@ -196,6 +204,8 @@ function frame(ms: number): void {
   requestAnimationFrame(frame);
   const t = ms / 1000, dt = Math.min(0.05, t - lastFrame || 0);
   lastFrame = t;
+  moveDrag(dt);
+  livePreview();
   if (fly) {
     fly.idx += dt * 120 * (fly.fast ? 6 : 1.7);
     while (fly.ei < fly.r.ev.length && fly.r.ev[fly.ei][0] <= fly.idx) {
@@ -332,7 +342,7 @@ function startDrag(e: PointerEvent, i: number, from: Drag['from'], orig: Placed 
   unlockAudio();
   drag = {
     i, from, orig, sx: e.clientX, sy: e.clientY, on: false, x: -999, y: -999, dx: 0, dy: 0,
-    ok: false, inside: false, touch: e.pointerType !== 'mouse', id: e.pointerId,
+    ok: false, inside: false, touch: e.pointerType !== 'mouse', id: e.pointerId, fx: 0, fy: 0, ox: 0, oy: 0, moved: false,
   };
   return drag;
 }
@@ -348,6 +358,32 @@ function autoPlace(i: number): Placed | null {
   return null;
 }
 
+/** Where the object should sit relative to the finger: above it on touch screens. */
+function dragTarget(d: Drag): [number, number] {
+  if (d.touch && (d.moved || d.from !== 'board')) return [0, -TOUCH_LIFT / scale];
+  return d.from === 'board' ? [d.dx, d.dy] : [0, 0];
+}
+
+/** Ease the object toward its spot relative to the finger and re-check validity. */
+function moveDrag(dt: number): void {
+  if (!drag?.on) return;
+  const [tx, ty] = dragTarget(drag), k = 1 - Math.exp(-dt * 22);
+  drag.ox += (tx - drag.ox) * k; drag.oy += (ty - drag.oy) * k;
+  drag.x = drag.fx + drag.ox; drag.y = drag.fy + drag.oy;
+  drag.inside = drag.x > 0 && drag.x < W && drag.y > 0 && drag.y < H;
+  drag.ok = drag.inside && validPos(lvNow(), placed, lvNow().inv[drag.i], drag.x, drag.y);
+}
+
+/** Keep the preview line following the object while it is being dragged. */
+function livePreview(): void {
+  if (!drag?.on || !levels || legNow().done) return;
+  const key = drag.ok ? `${Math.round(drag.x)},${Math.round(drag.y)}` : 'off';
+  if (key === previewKey) return;
+  previewKey = key;
+  const list = drag.ok ? [...placed, { i: drag.i, x: drag.x, y: drag.y }] : placed;
+  preview = simulate(lvNow(), list, true);
+}
+
 function placeSound(): void { sfx.place(); vibrate(10); }
 function returnSound(): void { sfx.back(); }
 
@@ -355,6 +391,7 @@ function endDrag(e: PointerEvent): void {
   if (!drag || e.pointerId !== drag.id) return;
   const d = drag;
   drag = null;
+  previewKey = '';
   document.querySelectorAll('.chip.lift').forEach((b) => b.classList.remove('lift'));
   if (e.type === 'pointercancel') { if (d.orig) placed.push(d.orig); changed(); return; }
   if (!d.on) {
@@ -395,23 +432,31 @@ function bindInput(): void {
     e.preventDefault();
     const o = placed.splice(best, 1)[0];
     const d = startDrag(e, o.i, 'board', o);
-    Object.assign(d, { on: true, x: o.x, y: o.y, ok: true, inside: true, dx: o.x - w.x, dy: o.y - w.y });
-    sfx.pick();
+    Object.assign(d, { on: true, x: o.x, y: o.y, ok: true, inside: true, dx: o.x - w.x, dy: o.y - w.y, fx: w.x, fy: w.y, ox: o.x - w.x, oy: o.y - w.y });
+    sfx.pick(); vibrate(5);
   });
 
   addEventListener('pointermove', (e) => {
     if (!drag || e.pointerId !== drag.id || !levels) return;
-    if (!drag.on && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 7) return;
-    if (!drag.on) { drag.on = true; sfx.pick(); }
-    // On touch screens, float the object above the finger so it stays visible.
-    const lift = drag.touch && drag.from !== 'board' ? 70 : 0;
-    const w = toWorld(e.clientX, e.clientY - lift);
-    if (drag.from === 'board') { w.x += drag.dx; w.y += drag.dy; }
-    drag.x = w.x; drag.y = w.y;
-    drag.inside = w.x > 0 && w.x < W && w.y > 0 && w.y < H;
-    drag.ok = drag.inside && validPos(lvNow(), placed, lvNow().inv[drag.i], w.x, w.y);
+    if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 7) return;
+    drag.moved = true;
+    const w = toWorld(e.clientX, e.clientY);
+    drag.fx = w.x; drag.fy = w.y;
+    if (!drag.on) {
+      // Coming out of the tray: appear straight at the target spot.
+      drag.on = true;
+      const [tx, ty] = dragTarget(drag);
+      drag.ox = tx; drag.oy = ty;
+      sfx.pick();
+    }
+    moveDrag(0);
   });
   addEventListener('pointerup', endDrag);
+  // No long-press menus or native image dragging on the game area.
+  for (const el of [$('stage'), $('tray')]) {
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
+    el.addEventListener('dragstart', (e) => e.preventDefault());
+  }
   addEventListener('pointercancel', endDrag);
 
   $('clear').addEventListener('click', () => { if (!fly) { placed = []; changed(); } });

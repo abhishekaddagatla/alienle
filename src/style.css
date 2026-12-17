@@ -4,6 +4,9 @@ html,body{height:100%;margin:0}
 body{background:var(--bg);color:var(--ink);font:15px/1.5 "Helvetica Neue",Helvetica,"Inter Tight",Arial,sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
 button{font:inherit;color:inherit;cursor:pointer}
 button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+/* The game is dragged around, never selected: no text selection, callouts or magnifier. */
+#app{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#cv,.chip{-webkit-user-drag:none}
 #app{height:100%;display:flex;flex-direction:column;max-width:1400px;margin:0 auto;padding:max(12px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
 header{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:12px}
 #brand{grid-column:2;text-align:center;line-height:1.1}
