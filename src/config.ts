@@ -6,7 +6,7 @@ export const H = 1150;
 export const DT = 1 / 120;
 export const STEPS = 1440;
 /** How much of the flight the preview line shows. */
-export const PREVIEW_FRACTION = 0.1;
+export const PREVIEW_FRACTION = 0.2;
 export const PREV = Math.round(STEPS * PREVIEW_FRACTION);
 /** Launch speed, units per second. */
 export const V0 = 230;

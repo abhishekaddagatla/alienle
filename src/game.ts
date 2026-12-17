@@ -42,6 +42,8 @@ let placed: Placed[] = [];
 let preview: SimResult | null = null;
 let fly: Flight | null = null;
 let showSolution = false;
+/** Whether the player has tucked the results card away to see the map. */
+let cardTucked = false;
 let solutionRun: SimResult | null = null;
 let drag: Drag | null = null;
 let particles: Particle[] = [];
@@ -147,7 +149,7 @@ function draw(t: number): void {
     c.lineWidth = 4; c.lineCap = 'round';
     for (let i = 0; i < n - 1; i += 3) {
       const j = Math.min(n - 1, i + 3);
-      c.strokeStyle = `rgba(125,255,168,${Math.max(0, 0.95 * (1 - i / PREV))})`;
+      c.strokeStyle = `rgba(125,255,168,${0.95 - 0.7 * (i / PREV)})`;
       c.beginPath(); c.moveTo(P[i * 2], P[i * 2 + 1]);
       for (let q = i + 1; q <= j; q++) c.lineTo(P[q * 2], P[q * 2 + 1]);
       c.stroke();
@@ -274,10 +276,15 @@ function renderTray(): void {
 }
 
 function renderCard(): void {
-  const leg = legNow(), card = $('card');
-  if (!leg.done || !leg.res || fly) { card.hidden = true; return; }
+  const leg = legNow(), card = $('card'), peek = $('peek');
+  if (!leg.done || !leg.res || fly) { hideCard(); return; }
   const r = leg.res;
-  card.hidden = false;
+  card.hidden = false; peek.hidden = false;
+  card.classList.toggle('tuck', cardTucked);
+  peek.classList.toggle('on', cardTucked);
+  peek.classList.toggle('win', r.o === 'land');
+  $('peekS').textContent = `${r.sc} / ${LEG_POINTS}`;
+  card.inert = cardTucked;
   $('big').textContent = `${r.sc} / ${LEG_POINTS}`;
   $('big').className = r.o === 'land' ? 'win' : '';
   const miss = r.o === 'land' ? '' : `, ${(r.d / LY).toFixed(1)} ly from home`;
@@ -286,6 +293,28 @@ function renderCard(): void {
   sol.textContent = showSolution ? 'Show my flight' : 'Show a route that works';
   sol.hidden = r.o === 'land' || !lvNow().sol;
   $('nextB').textContent = mode === 'practice' ? 'Try again' : day.legs.some((g) => !g.done) ? 'Next leg' : 'See results';
+}
+
+function hideCard(): void {
+  $('card').hidden = true;
+  $('peek').hidden = true;
+}
+
+/** Tuck the results card into the pill, or bring it back. */
+function setTucked(v: boolean): void {
+  cardTucked = v;
+  renderCard();
+  (v ? $('peek') : $('tuckB')).focus({ preventScroll: true });
+}
+
+/** After a flight, spring the card out from the pill position. */
+function popCard(): void {
+  cardTucked = false;
+  const card = $('card');
+  card.hidden = false;
+  card.classList.add('tuck');
+  void card.offsetWidth; // apply the tucked state before animating out of it
+  renderCard();
 }
 
 function refresh(): void {
@@ -507,6 +536,8 @@ function bindInput(): void {
     if (showSolution && !solutionRun && lv.sol) solutionRun = simulate(lv, lv.sol, true);
     renderCard();
   });
+  $('tuckB').addEventListener('click', () => setTucked(true));
+  $('peek').addEventListener('click', () => setTucked(false));
   $('nextB').addEventListener('click', () => {
     if (mode === 'practice') { retryPractice(); return; }
     const n = day.legs.findIndex((g) => !g.done);
@@ -521,7 +552,7 @@ function launch(): void {
   fly = { r: simulate(lvNow(), placed, true), idx: 0, fast: false, ei: 0, zp: 0, zs: 0 };
   sfx.launch();
   renderTray();
-  $('card').hidden = true;
+  hideCard();
 }
 
 function finishFlight(): void {
@@ -553,6 +584,7 @@ function finishFlight(): void {
     practice.tries++;
     practice.best = Math.max(practice.best, r.sc);
     refresh();
+    popCard();
     return;
   }
   store.saveDay(day);
@@ -569,6 +601,7 @@ function finishFlight(): void {
     setTimeout(openStats, 1400);
   }
   refresh();
+  popCard();
 }
 
 /* ---------- modals ---------- */
@@ -683,7 +716,7 @@ async function loadDay(): Promise<void> {
   levels = null;
   $('load').hidden = false;
   $('stage').style.visibility = 'hidden';
-  $('card').hidden = true;
+  hideCard();
 
   let lv = store.levels(date);
   if (!lv || lv.length !== 3) {
