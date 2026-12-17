@@ -52,10 +52,21 @@ main{flex:1;min-height:0;display:flex;flex-direction:column;gap:12px;margin-top:
 .chip.used{opacity:.35}
 .chip.lift{border-color:var(--ink)}
 #acts{display:flex;gap:8px}
-#clear{min-width:44px;border-radius:8px;border:1px solid var(--line);background:none;padding:0 14px;color:var(--mute);font-weight:500}
+#clear,#probe{min-width:44px;white-space:nowrap;border-radius:8px;border:1px solid var(--line);background:none;padding:0 14px;color:var(--mute);font-weight:500}
 .go{border:0;border-radius:8px;background:var(--ink);color:#0d0d0f;font-weight:700;font-size:15px;padding:0 22px;min-height:48px}
+#clear:disabled,#probe:disabled{opacity:.45;cursor:default}
+#probe{color:#5fe3ff;border-color:rgba(95,227,255,.3)}
 .go:disabled{background:#232327;color:#6a6a72;cursor:default}
-#card{position:absolute;left:50%;bottom:4%;transform:translateX(-50%);width:min(92%,420px);background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;text-align:center}
+/* Results card: tucks away into a small pill so the map can be seen, and springs back out of it. */
+#card{position:absolute;left:50%;bottom:4%;transform:translateX(-50%);transform-origin:50% 100%;width:min(92%,420px);background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;text-align:center;transition:transform .42s cubic-bezier(.34,1.45,.5,1),opacity .2s ease}
+#card.tuck{transform:translateX(-50%) translateY(18px) scale(.4);opacity:0;visibility:hidden;pointer-events:none;transition:transform .28s cubic-bezier(.5,0,.75,0),opacity .22s ease .04s,visibility 0s linear .28s}
+#tuckB{position:absolute;top:6px;right:6px;width:36px;height:36px}
+#peek{position:absolute;left:50%;bottom:4%;display:flex;align-items:center;gap:8px;min-height:40px;padding:0 12px 0 16px;border:1px solid var(--line);border-radius:999px;background:var(--card);font-weight:600;font-size:14px;font-variant-numeric:tabular-nums;transform:translateX(-50%) translateY(10px) scale(.85);opacity:0;visibility:hidden;pointer-events:none;transition:transform .16s ease,opacity .14s ease,visibility 0s linear .16s}
+#peek.on{transform:translateX(-50%);opacity:1;visibility:visible;pointer-events:auto;transition:transform .36s cubic-bezier(.34,1.45,.5,1) .16s,opacity .2s ease .16s}
+#peek:hover{border-color:rgba(255,255,255,.22)}
+#peek.win #peekS{color:var(--green)}
+#peek svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;color:var(--mute)}
+#peek[hidden]{display:none}
 #big{font:700 28px/1.1 "Helvetica Neue",Helvetica,"Inter Tight",Arial,sans-serif;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
 #big.win{color:var(--green)}
 #sub{color:var(--mute);margin:6px 0 14px;font-size:14px}
@@ -111,4 +122,4 @@ pre{background:#0d0d0f;border:1px solid var(--line);border-radius:8px;padding:10
  #panel{gap:8px}
 }
 #modes.still,#modes.still *{transition:none!important}
-@media (prefers-reduced-motion:reduce){#load i b,#modes,#modes *,#scrim{transition:none!important}}
+@media (prefers-reduced-motion:reduce){#load i b,#modes,#modes *,#scrim,#card,#peek{transition:none!important}}

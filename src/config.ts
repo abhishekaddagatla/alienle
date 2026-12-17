@@ -6,7 +6,7 @@ export const H = 1150;
 export const DT = 1 / 120;
 export const STEPS = 1440;
 /** How much of the flight the preview line shows. */
-export const PREVIEW_FRACTION = 0.1;
+export const PREVIEW_FRACTION = 0.2;
 export const PREV = Math.round(STEPS * PREVIEW_FRACTION);
 /** Launch speed, units per second. */
 export const V0 = 230;
@@ -25,7 +25,9 @@ export const HOME_POINTS = 200;
 export const ZONE_POINTS = 300;
 export const LEG_POINTS = HOME_POINTS + ZONE_POINTS;
 /** Distance (light years) at which a miss stops earning home points. */
-export const HOME_FALLOFF_LY = 10;
+export const HOME_FALLOFF_LY = 20;
+/** Points taken off a leg for each probe sent before the real launch. */
+export const PROBE_COST = 50;
 
 export type Placeable = 'planet' | 'sun' | 'hole' | 'rep';
 export type Kind = Placeable | 'fixed' | 'home';

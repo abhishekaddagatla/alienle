@@ -1,8 +1,8 @@
 import {
-  CAUSE, COLOR, EMOJI, FONT, H, K, LEG_POINTS, LY, PREV, RING_NAME, SITE_URL, W, type Kind,
+  CAUSE, COLOR, EMOJI, FONT, H, K, LEG_POINTS, LY, PREV, PROBE_COST, RING_NAME, SITE_URL, W, type Kind,
 } from './config';
 import { generateDay, practiceLevel, validPos } from './levels';
-import { simulate, type Level, type Placed, type SimResult } from './physics';
+import { legScore, simulate, type Level, type Placed, type SimResult } from './physics';
 import {
   drawBody, drawCross, drawLabel, drawRings, drawRock, drawShip, iconCanvas, makeStarfield, reduceMotion,
 } from './render';
@@ -18,7 +18,9 @@ const ctx = cv.getContext('2d')!;
 const stars = makeStarfield();
 
 /* ---------- state ---------- */
-interface Flight { r: SimResult; idx: number; fast: boolean; ei: number; zp: number; zs: number }
+/** A flight being animated: the real launch, or a probe that only shows where the path ends. */
+interface Flight { r: SimResult; idx: number; fast: boolean; ei: number; zp: number; zs: number; probe: boolean }
+const PROBE_COLOR = '#5fe3ff';
 interface Drag {
   i: number; from: 'tray' | 'chip' | 'board'; orig: Placed | null; sx: number; sy: number;
   on: boolean; x: number; y: number; dx: number; dy: number; ok: boolean; inside: boolean; touch: boolean; id: number;
@@ -42,7 +44,11 @@ let placed: Placed[] = [];
 let preview: SimResult | null = null;
 let fly: Flight | null = null;
 let showSolution = false;
+/** Whether the player has tucked the results card away to see the map. */
+let cardTucked = false;
 let solutionRun: SimResult | null = null;
+/** The latest probe's path on the leg on screen, cached by leg. */
+let probeRun: { key: string; r: SimResult } | null = null;
 let drag: Drag | null = null;
 let particles: Particle[] = [];
 let pulses: { x: number; y: number; l: number }[] = [];
@@ -60,6 +66,15 @@ const practice = {
 const lvNow = (): Level => (mode === 'practice' ? practice.level : levels![cur]);
 const legNow = (): LegState => (mode === 'practice' ? practice.leg : day.legs[cur]);
 const flightKey = () => (mode === 'practice' ? -1 : cur);
+
+/** The latest probe flight on the leg on screen, if one was sent and the leg is not flown yet. */
+function probePath(): SimResult | null {
+  const leg = legNow();
+  if (leg.done || !leg.probeAt) return null;
+  const key = `${mode}:${cur}`;
+  if (probeRun?.key !== key) probeRun = { key, r: simulate(lvNow(), leg.probeAt, true) };
+  return probeRun.r;
+}
 let scale = 0.5, dpr = 1;
 
 const fmt = (n: number) => n.toLocaleString('en-US');
@@ -130,8 +145,21 @@ function draw(t: number): void {
 
   if (showSolution && solutionRun?.P) strokePath(solutionRun.P, solutionRun.cnt, 'rgba(125,255,168,.7)', 4, [10, 10]);
 
+  const probe = fly ? null : probePath();
+  if (probe?.P) {
+    strokePath(probe.P, probe.cnt, 'rgba(95,227,255,.6)', 3, [6, 10]);
+    const ex = probe.P[(probe.cnt - 1) * 2], ey = probe.P[(probe.cnt - 1) * 2 + 1];
+    if (probe.o === 'land') { c.fillStyle = PROBE_COLOR; c.beginPath(); c.arc(ex, ey, 6, 0, 7); c.fill(); }
+    else drawCross(c, ex, ey, 8, 'rgba(95,227,255,.8)');
+  }
+
   let ship: { x: number; y: number; P: Float32Array; n: number } | null = null;
-  if (fly && fly.r.P) {
+  if (fly?.probe && fly.r.P) {
+    const n = Math.min(fly.r.cnt, Math.floor(fly.idx) + 1);
+    strokePath(fly.r.P, n, 'rgba(95,227,255,.2)', 9);
+    strokePath(fly.r.P, n, PROBE_COLOR, 2.5);
+    c.fillStyle = '#fff'; c.beginPath(); c.arc(fly.r.P[(n - 1) * 2], fly.r.P[(n - 1) * 2 + 1], 6, 0, 7); c.fill();
+  } else if (fly && fly.r.P) {
     const n = Math.min(fly.r.cnt, Math.floor(fly.idx) + 1);
     strokePath(fly.r.P, n, 'rgba(125,255,168,.25)', 10);
     strokePath(fly.r.P, n, 'rgba(200,255,220,.9)', 3);
@@ -147,7 +175,7 @@ function draw(t: number): void {
     c.lineWidth = 4; c.lineCap = 'round';
     for (let i = 0; i < n - 1; i += 3) {
       const j = Math.min(n - 1, i + 3);
-      c.strokeStyle = `rgba(125,255,168,${Math.max(0, 0.95 * (1 - i / PREV))})`;
+      c.strokeStyle = `rgba(125,255,168,${0.95 - 0.7 * (i / PREV)})`;
       c.beginPath(); c.moveTo(P[i * 2], P[i * 2 + 1]);
       for (let q = i + 1; q <= j; q++) c.lineTo(P[q * 2], P[q * 2 + 1]);
       c.stroke();
@@ -184,8 +212,8 @@ function draw(t: number): void {
   c.globalAlpha = 1;
   if (fly) {
     const size = Math.max(13 / scale, 22);
-    c.textAlign = 'left'; c.font = `500 ${size}px ${FONT}`; c.fillStyle = 'rgba(236,236,239,.8)';
-    c.fillText(`Zones +${fly.zp}`, 28, size + 22);
+    c.textAlign = 'left'; c.font = `500 ${size}px ${FONT}`; c.fillStyle = fly.probe ? PROBE_COLOR : 'rgba(236,236,239,.8)';
+    c.fillText(fly.probe ? `Probe −${PROBE_COST}` : `Zones +${fly.zp}`, 28, size + 22);
   }
   if (drag?.on) {
     const k = lv.inv[drag.i];
@@ -207,8 +235,8 @@ function frame(ms: number): void {
   moveDrag(dt);
   livePreview();
   if (fly) {
-    fly.idx += dt * 120 * (fly.fast ? 6 : 1.7);
-    while (fly.ei < fly.r.ev.length && fly.r.ev[fly.ei][0] <= fly.idx) {
+    fly.idx += dt * 120 * (fly.fast ? 6 : fly.probe ? 3.4 : 1.7);
+    while (!fly.probe && fly.ei < fly.r.ev.length && fly.r.ev[fly.ei][0] <= fly.idx) {
       const [, j, a, b] = fly.r.ev[fly.ei++], [k, sx, sy] = fly.r.src[j];
       fly.zs += b - a;
       const nz = Math.round(fly.r.per * fly.zs), inc = nz - fly.zp;
@@ -217,7 +245,7 @@ function frame(ms: number): void {
       popups.push({ j, x: sx, y: sy - K[k].r - 24 - stack * 34, txt: `+${inc} ${RING_NAME[b]}`, c: COLOR[k], l: 1.6 });
       sfx.ring(b);
     }
-    if (fly.idx >= fly.r.cnt - 1) finishFlight();
+    if (fly.idx >= fly.r.cnt - 1) { if (fly.probe) finishProbe(); else finishFlight(); }
   }
   draw(t);
 }
@@ -270,22 +298,51 @@ function renderTray(): void {
   });
   $<HTMLButtonElement>('launch').disabled = leg.done || !!fly;
   $<HTMLButtonElement>('clear').disabled = leg.done || !!fly;
+  $<HTMLButtonElement>('probe').disabled = leg.done || !!fly;
   $('launch').textContent = leg.done ? 'Launched' : 'Launch';
 }
 
 function renderCard(): void {
-  const leg = legNow(), card = $('card');
-  if (!leg.done || !leg.res || fly) { card.hidden = true; return; }
+  const leg = legNow(), card = $('card'), peek = $('peek');
+  if (!leg.done || !leg.res || fly) { hideCard(); return; }
   const r = leg.res;
-  card.hidden = false;
+  card.hidden = false; peek.hidden = false;
+  card.classList.toggle('tuck', cardTucked);
+  peek.classList.toggle('on', cardTucked);
+  peek.classList.toggle('win', r.o === 'land');
+  $('peekS').textContent = `${r.sc} / ${LEG_POINTS}`;
+  card.inert = cardTucked;
   $('big').textContent = `${r.sc} / ${LEG_POINTS}`;
   $('big').className = r.o === 'land' ? 'win' : '';
   const miss = r.o === 'land' ? '' : `, ${(r.d / LY).toFixed(1)} ly from home`;
-  $('sub').textContent = `${CAUSE[r.o]}${miss} · Home +${r.hp} · Zones +${r.zp}`;
+  const probes = r.pp ? ` · Probes −${r.pp}` : '';
+  $('sub').textContent = `${CAUSE[r.o]}${miss} · Home +${r.hp} · Zones +${r.zp}${probes}`;
   const sol = $<HTMLButtonElement>('solB');
   sol.textContent = showSolution ? 'Show my flight' : 'Show a route that works';
   sol.hidden = r.o === 'land' || !lvNow().sol;
   $('nextB').textContent = mode === 'practice' ? 'Try again' : day.legs.some((g) => !g.done) ? 'Next leg' : 'See results';
+}
+
+function hideCard(): void {
+  $('card').hidden = true;
+  $('peek').hidden = true;
+}
+
+/** Tuck the results card into the pill, or bring it back. */
+function setTucked(v: boolean): void {
+  cardTucked = v;
+  renderCard();
+  (v ? $('peek') : $('tuckB')).focus({ preventScroll: true });
+}
+
+/** After a flight, spring the card out from the pill position. */
+function popCard(): void {
+  cardTucked = false;
+  const card = $('card');
+  card.hidden = false;
+  card.classList.add('tuck');
+  void card.offsetWidth; // apply the tucked state before animating out of it
+  renderCard();
 }
 
 function refresh(): void {
@@ -299,6 +356,11 @@ function refresh(): void {
       ? `Leg ${cur + 1} of 3 complete.`
       : `Leg ${cur + 1} of 3. Place your objects, check the preview, then launch.`;
   }
+  const leg = legNow(), probe = probePath();
+  if (probe && leg.probes) {
+    const end = probe.o === 'land' ? 'landed' : `${CAUSE[probe.o].toLowerCase()}, ${(probe.d / LY).toFixed(1)} ly from home`;
+    $('story').textContent += ` Last probe ${end}. Probes used: ${leg.probes} (−${PROBE_COST * leg.probes}).`;
+  }
 }
 
 function goLeg(i: number): void {
@@ -306,6 +368,7 @@ function goLeg(i: number): void {
   mode = 'daily';
   cur = i;
   placed = (day.legs[i].placed ?? []).map((p) => ({ ...p }));
+  probeRun = null;
   showSolution = false;
   solutionRun = null;
   refresh();
@@ -318,6 +381,7 @@ function setMode(m: 'daily' | 'practice'): void {
   if (m === 'daily') { goLeg(cur); return; }
   mode = 'practice';
   placed = practice.leg.placed.map((p) => ({ ...p }));
+  probeRun = null;
   showSolution = false;
   solutionRun = null;
   refresh();
@@ -327,6 +391,7 @@ function retryPractice(): void {
   practice.leg = { placed: practice.leg.placed, done: false, res: null };
   placed = practice.leg.placed.map((p) => ({ ...p }));
   delete flights[-1];
+  probeRun = null;
   showSolution = false;
   solutionRun = null;
   refresh();
@@ -507,6 +572,9 @@ function bindInput(): void {
     if (showSolution && !solutionRun && lv.sol) solutionRun = simulate(lv, lv.sol, true);
     renderCard();
   });
+  $('probe').addEventListener('click', sendProbe);
+  $('tuckB').addEventListener('click', () => setTucked(true));
+  $('peek').addEventListener('click', () => setTucked(false));
   $('nextB').addEventListener('click', () => {
     if (mode === 'practice') { retryPractice(); return; }
     const n = day.legs.findIndex((g) => !g.done);
@@ -518,19 +586,44 @@ function bindInput(): void {
 function launch(): void {
   if (fly || !levels || legNow().done) return;
   unlockAudio();
-  fly = { r: simulate(lvNow(), placed, true), idx: 0, fast: false, ei: 0, zp: 0, zs: 0 };
+  fly = { r: simulate(lvNow(), placed, true), idx: 0, fast: false, ei: 0, zp: 0, zs: 0, probe: false };
   sfx.launch();
   renderTray();
-  $('card').hidden = true;
+  hideCard();
+}
+
+/** Fly a probe along the whole current path. It costs PROBE_COST on this leg's final score. */
+function sendProbe(): void {
+  if (fly || !levels || legNow().done) return;
+  unlockAudio();
+  fly = { r: simulate(lvNow(), placed, true), idx: 0, fast: false, ei: 0, zp: 0, zs: 0, probe: true };
+  sfx.launch();
+  renderTray();
+}
+
+function finishProbe(): void {
+  if (!fly || !levels) return;
+  const r = fly.r;
+  fly = null;
+  const leg = legNow();
+  leg.probes = (leg.probes ?? 0) + 1;
+  leg.probeAt = placed.map((p) => ({ ...p }));
+  probeRun = { key: `${mode}:${cur}`, r };
+  const x = r.P![(r.cnt - 1) * 2], y = r.P![(r.cnt - 1) * 2 + 1];
+  popups.push({ j: -1, x, y: y - 30, txt: r.o === 'land' ? 'Probe landed' : CAUSE[r.o], c: PROBE_COLOR, l: 2.2 });
+  if (r.o === 'land') sfx.ring(3); else sfx.drift();
+  saveDay();
+  refresh();
 }
 
 function finishFlight(): void {
   if (!fly || !levels) return;
   const r = fly.r;
   fly = null;
-  const res: LegResult = { o: r.o, d: Math.round(r.d * 10) / 10, zp: r.zp, hp: r.hp, sc: r.sc };
-  if (mode === 'practice') practice.leg = { placed, done: true, res };
-  else day.legs[cur] = { placed, done: true, res };
+  const leg = legNow(), { sc, pp } = legScore(r.sc, leg.probes ?? 0);
+  const res: LegResult = { o: r.o, d: Math.round(r.d * 10) / 10, zp: r.zp, hp: r.hp, sc, ...(pp ? { pp } : {}) };
+  if (mode === 'practice') practice.leg = { ...leg, placed, done: true, res };
+  else day.legs[cur] = { ...leg, placed, done: true, res };
   flights[flightKey()] = r;
   const x = r.P![(r.cnt - 1) * 2], y = r.P![(r.cnt - 1) * 2 + 1];
   if (r.o === 'land') {
@@ -551,8 +644,9 @@ function finishFlight(): void {
   }
   if (mode === 'practice') {
     practice.tries++;
-    practice.best = Math.max(practice.best, r.sc);
+    practice.best = Math.max(practice.best, sc);
     refresh();
+    popCard();
     return;
   }
   store.saveDay(day);
@@ -569,6 +663,7 @@ function finishFlight(): void {
     setTimeout(openStats, 1400);
   }
   refresh();
+  popCard();
 }
 
 /* ---------- modals ---------- */
@@ -578,7 +673,7 @@ function shareText(): string {
   return [
     `Alienle #${dayNumber(date)}`,
     `${fmt(dayTotal())} / ${fmt(LEG_POINTS * 3)}`,
-    ...day.legs.map((g) => (g.done && g.res ? `${EMOJI[g.res.o]} ${g.res.sc}` : '⬛ —')),
+    ...day.legs.map((g) => (g.done && g.res ? `${EMOJI[g.res.o]} ${g.res.sc}${g.probes ? ` 🛰️${g.probes > 1 ? '×' + g.probes : ''}` : ''}` : '⬛ —')),
     SITE_URL,
   ].join('\n');
 }
@@ -683,7 +778,7 @@ async function loadDay(): Promise<void> {
   levels = null;
   $('load').hidden = false;
   $('stage').style.visibility = 'hidden';
-  $('card').hidden = true;
+  hideCard();
 
   let lv = store.levels(date);
   if (!lv || lv.length !== 3) {
