@@ -1,5 +1,5 @@
 import {
-  CR, CRASHES, DT, H, HIT, HOME_FALLOFF_LY, HOME_POINTS, K, LY, STEPS, V0, W, ZONE_POINTS,
+  CR, CRASHES, DT, H, HIT, HOME_FALLOFF_LY, HOME_POINTS, K, LY, PROBE_COST, STEPS, V0, W, ZONE_POINTS,
   type Kind, type Outcome, type Placeable,
 } from './config';
 
@@ -146,4 +146,10 @@ export function simulate(lv: Level, placed: Placed[], record = false): SimResult
     src: B.filter((b) => b.zi >= 0).map((b) => [b.k, b.x, b.y] as [Kind, number, number]),
     zp, hp, sc: zp + hp, per,
   };
+}
+
+/** A leg's final score: the flight's score less the probe cost, never below zero. */
+export function legScore(flightScore: number, probes: number): { sc: number; pp: number } {
+  const pp = PROBE_COST * probes;
+  return { sc: Math.max(0, flightScore - pp), pp };
 }

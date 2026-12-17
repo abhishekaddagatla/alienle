@@ -52,8 +52,10 @@ main{flex:1;min-height:0;display:flex;flex-direction:column;gap:12px;margin-top:
 .chip.used{opacity:.35}
 .chip.lift{border-color:var(--ink)}
 #acts{display:flex;gap:8px}
-#clear{min-width:44px;border-radius:8px;border:1px solid var(--line);background:none;padding:0 14px;color:var(--mute);font-weight:500}
+#clear,#probe{min-width:44px;white-space:nowrap;border-radius:8px;border:1px solid var(--line);background:none;padding:0 14px;color:var(--mute);font-weight:500}
 .go{border:0;border-radius:8px;background:var(--ink);color:#0d0d0f;font-weight:700;font-size:15px;padding:0 22px;min-height:48px}
+#clear:disabled,#probe:disabled{opacity:.45;cursor:default}
+#probe{color:#5fe3ff;border-color:rgba(95,227,255,.3)}
 .go:disabled{background:#232327;color:#6a6a72;cursor:default}
 /* Results card: tucks away into a small pill so the map can be seen, and springs back out of it. */
 #card{position:absolute;left:50%;bottom:4%;transform:translateX(-50%);transform-origin:50% 100%;width:min(92%,420px);background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;text-align:center;transition:transform .42s cubic-bezier(.34,1.45,.5,1),opacity .2s ease}

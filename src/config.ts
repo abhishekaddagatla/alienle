@@ -25,7 +25,9 @@ export const HOME_POINTS = 200;
 export const ZONE_POINTS = 300;
 export const LEG_POINTS = HOME_POINTS + ZONE_POINTS;
 /** Distance (light years) at which a miss stops earning home points. */
-export const HOME_FALLOFF_LY = 10;
+export const HOME_FALLOFF_LY = 20;
+/** Points taken off a leg for each probe sent before the real launch. */
+export const PROBE_COST = 50;
 
 export type Placeable = 'planet' | 'sun' | 'hole' | 'rep';
 export type Kind = Placeable | 'fixed' | 'home';

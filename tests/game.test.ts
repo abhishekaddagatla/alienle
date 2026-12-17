@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { LEG_POINTS } from '../src/config';
+import { LEG_POINTS, PROBE_COST } from '../src/config';
 import { generateDay, practiceLevel, validPos } from '../src/levels';
-import { simulate } from '../src/physics';
+import { legScore, simulate } from '../src/physics';
 import { dayNumber, previousDay } from '../src/storage';
 
 const DATES = ['2026-12-17', '2027-01-01', '2027-03-15'];
@@ -52,5 +52,16 @@ describe('dates', () => {
   it('finds the previous day across month and year boundaries', () => {
     expect(previousDay('2027-01-01')).toBe('2026-12-31');
     expect(previousDay('2027-03-01')).toBe('2027-02-28');
+  });
+});
+
+describe('probes', () => {
+  it('takes the probe cost off the leg score for each probe', () => {
+    expect(legScore(400, 0)).toEqual({ sc: 400, pp: 0 });
+    expect(legScore(400, 1)).toEqual({ sc: 400 - PROBE_COST, pp: PROBE_COST });
+    expect(legScore(400, 3)).toEqual({ sc: 400 - 3 * PROBE_COST, pp: 3 * PROBE_COST });
+  });
+  it('never scores below zero', () => {
+    expect(legScore(30, 2).sc).toBe(0);
   });
 });

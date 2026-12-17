@@ -5,8 +5,13 @@ import type { Level, Placed } from './physics';
 const LEVEL_VERSION = 'lv4';
 const DAY_KEY = 'day5';
 
-export interface LegResult { o: Outcome; d: number; zp: number; hp: number; sc: number }
-export interface LegState { placed: Placed[]; done: boolean; res: LegResult | null }
+/** sc is the leg's final score, after pp (points taken off for probes). */
+export interface LegResult { o: Outcome; d: number; zp: number; hp: number; sc: number; pp?: number }
+export interface LegState {
+  placed: Placed[]; done: boolean; res: LegResult | null;
+  /** Probes sent on this leg, and where the objects were for the latest one. */
+  probes?: number; probeAt?: Placed[];
+}
 export interface DayState { date: string; legs: LegState[] }
 export interface Stats { played: number; streak: number; best: number; last: string | null; landed: number; top?: number }
 
