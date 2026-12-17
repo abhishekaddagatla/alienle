@@ -3,7 +3,7 @@ import type { Level, Placed } from './physics';
 
 /** Bump when level generation changes, so old cached levels are ignored. */
 const LEVEL_VERSION = 'lv4';
-const DAY_KEY = 'day5';
+const DAY_KEY = 'day6';
 
 /** sc is the leg's final score, after pp (points taken off for probes). */
 export interface LegResult { o: Outcome; d: number; zp: number; hp: number; sc: number; pp?: number }
