@@ -4,7 +4,7 @@ html,body{height:100%;margin:0}
 body{background:var(--bg);color:var(--ink);font:15px/1.5 "Helvetica Neue",Helvetica,"Inter Tight",Arial,sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
 button{font:inherit;color:inherit;cursor:pointer}
 button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
-#app{height:100%;display:flex;flex-direction:column;max-width:1240px;margin:0 auto;padding:max(12px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+#app{height:100%;display:flex;flex-direction:column;max-width:1400px;margin:0 auto;padding:max(12px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
 header{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:12px}
 #brand{grid-column:2;text-align:center;line-height:1.1}
 h1{font:700 26px/1.1 "Helvetica Neue",Helvetica,"Inter Tight",Arial,sans-serif;letter-spacing:-.035em;margin:0}
@@ -18,9 +18,13 @@ main{flex:1;min-height:0;display:flex;flex-direction:column;gap:12px;margin-top:
 #stage{position:relative}
 #cv{display:block;width:100%;height:100%;touch-action:none}
 #panel{display:flex;flex-direction:column;gap:10px}
-#modes{display:flex;gap:2px;padding:3px;border:1px solid var(--line);border-radius:10px}
-#modes button{flex:1;min-height:40px;border:0;border-radius:7px;background:none;color:var(--mute);font-weight:500;font-size:14px}
-#modes button[aria-pressed=true]{background:rgba(255,255,255,.08);color:var(--ink)}
+#modes{display:flex;gap:6px}
+#modes button{flex:1;display:flex;align-items:center;gap:10px;min-height:48px;padding:6px 12px;border:1px solid var(--line);border-radius:10px;background:none;color:var(--mute);text-align:left}
+#modes button:hover{color:var(--ink);background:var(--glass)}
+#modes button[aria-pressed=true]{background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.22);color:var(--ink)}
+#modes svg{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+#modes b{display:block;font-weight:600;font-size:14px;line-height:1.2}
+#modes small{display:block;color:var(--mute);font-size:12px;line-height:1.25;white-space:nowrap;font-variant-numeric:tabular-nums}
 #legs[hidden]{display:none}
 #legs{display:flex;gap:4px;border-bottom:1px solid var(--line)}
 .leg{flex:1;min-height:44px;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;background:none;color:var(--mute);font-weight:500;font-size:14px;padding:4px 6px;line-height:1.2}
@@ -70,6 +74,8 @@ pre{background:#0d0d0f;border:1px solid var(--line);border-radius:8px;padding:10
 .note{color:var(--mute);font-size:13px}
 @media (min-width:880px) and (min-aspect-ratio:1/1){
  main{flex-direction:row;gap:28px}
+ #modes{flex-direction:column;width:176px;flex:none;justify-content:flex-start;padding:4px 24px 0 0;border-right:1px solid var(--line)}
+ #modes button{flex:none;min-height:56px}
  #panel{width:320px;flex:none;justify-content:center}
  #trayRow{flex-direction:column}
  #tray{flex-direction:column;overflow:visible}
@@ -79,6 +85,8 @@ pre{background:#0d0d0f;border:1px solid var(--line);border-radius:8px;padding:10
  #tray{justify-content:center}
  .chip{padding:4px 12px 4px 4px;gap:6px}
  .chip small{display:none}
+ #modes small{display:none}
+ #modes button{min-height:44px;justify-content:center}
  #panel{gap:8px}
 }
 @media (prefers-reduced-motion:reduce){#load i b{transition:none}}

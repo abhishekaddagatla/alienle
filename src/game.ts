@@ -230,6 +230,9 @@ function renderModes(): void {
     b.setAttribute('aria-pressed', String(b.dataset.m === mode));
   });
   $('legs').hidden = mode === 'practice';
+  const done = day.legs.filter((g) => g.done).length;
+  const total = day.legs.reduce((t, g) => t + (g.res?.sc ?? 0), 0);
+  $('todaySub').textContent = done === 3 ? `${total.toLocaleString('en-US')} / 1,500` : done ? `${done} of 3 legs done` : 'Daily puzzle';
 }
 
 function renderLegs(): void {

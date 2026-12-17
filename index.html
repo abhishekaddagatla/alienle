@@ -21,6 +21,10 @@
   </div>
  </header>
  <main>
+  <nav id="modes" aria-label="Mode">
+   <button data-m="daily" aria-pressed="true"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg><span><b>Today</b><small id="todaySub">Daily puzzle</small></span></button>
+   <button data-m="practice" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r=".5"/></svg><span><b>Practice</b><small>Unlimited tries</small></span></button>
+  </nav>
   <section id="wrap">
    <div id="stage">
     <canvas id="cv" aria-label="Space map"></canvas>
@@ -33,7 +37,6 @@
    <div id="load">Charting today's skies<i><b id="bar"></b></i></div>
   </section>
   <aside id="panel">
-   <div id="modes" role="group" aria-label="Mode"><button data-m="daily" aria-pressed="true">Today</button><button data-m="practice" aria-pressed="false">Practice</button></div>
    <nav id="legs"></nav>
    <p id="story"></p>
    <div id="trayRow">
