@@ -1,5 +1,5 @@
 import {
-  CAUSE, COLOR, EMOJI, FONT, H, K, LEG_POINTS, LY, PREV, RING_NAME, W, type Kind,
+  CAUSE, COLOR, EMOJI, FONT, H, K, LEG_POINTS, LY, PREV, RING_NAME, SITE_URL, W, type Kind,
 } from './config';
 import { generateDay, practiceLevel, validPos } from './levels';
 import { simulate, type Level, type Placed, type SimResult } from './physics';
@@ -575,8 +575,12 @@ function finishFlight(): void {
 const open = (id: string) => { $(id).hidden = false; };
 
 function shareText(): string {
-  return `Alienle #${dayNumber(date)} 👽 ${fmt(dayTotal())} / ${fmt(LEG_POINTS * 3)}\n`
-    + day.legs.map((g) => (g.done && g.res ? `${EMOJI[g.res.o]} ${g.res.sc}` : '⬛ —')).join('  ');
+  return [
+    `Alienle #${dayNumber(date)}`,
+    `${fmt(dayTotal())} / ${fmt(LEG_POINTS * 3)}`,
+    ...day.legs.map((g) => (g.done && g.res ? `${EMOJI[g.res.o]} ${g.res.sc}` : '⬛ —')),
+    SITE_URL,
+  ].join('\n');
 }
 
 function openStats(): void {
@@ -595,8 +599,19 @@ function openStats(): void {
   if (done) {
     const pre = document.createElement('pre');
     pre.textContent = shareText();
+    const row = document.createElement('div');
+    row.className = 'shareRow';
+    // The system share sheet (Messages, group chats, other apps) where the browser has one.
+    if (typeof navigator.share === 'function') {
+      const s = document.createElement('button');
+      s.className = 'go'; s.textContent = 'Share';
+      s.addEventListener('click', () => {
+        navigator.share({ text: shareText() }).catch(() => { /* sheet closed */ });
+      });
+      row.append(s);
+    }
     const b = document.createElement('button');
-    b.className = 'go'; b.style.width = '100%'; b.textContent = 'Copy result';
+    b.className = row.childElementCount ? 'ghost' : 'go'; b.textContent = 'Copy result';
     b.addEventListener('click', () => {
       navigator.clipboard.writeText(shareText()).then(
         () => { b.textContent = 'Copied!'; },
@@ -607,7 +622,8 @@ function openStats(): void {
         },
       );
     });
-    box.append(pre, b);
+    row.append(b);
+    box.append(pre, row);
   }
   open('statM');
   countdown();

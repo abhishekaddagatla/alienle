@@ -68,6 +68,9 @@ export const CAUSE: Record<Outcome, string> = {
   lost: 'Ran out of time',
 };
 
+/** The public site, added to the end of shared results. */
+export const SITE_URL = 'https://alienle.vercel.app';
+
 export const EMOJI: Record<Outcome, string> = {
   land: '🏠',
   burn: '🔥',
