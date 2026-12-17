@@ -1,0 +1,567 @@
+import {
+  CAUSE, COLOR, EMOJI, FONT, H, K, LEG_POINTS, LY, PREV, RING_NAME, W, type Kind,
+} from './config';
+import { generateDay, validPos } from './levels';
+import { simulate, type Level, type Placed, type SimResult } from './physics';
+import {
+  drawBody, drawCross, drawLabel, drawRings, drawRock, drawShip, iconCanvas, makeStarfield, reduceMotion,
+} from './render';
+import { noise, setSoundOn, soundOn, tone, unlockAudio, vibrate } from './audio';
+import {
+  dayNumber, pad, previousDay, store, todayStr, type DayState, type LegResult,
+} from './storage';
+
+/* ---------- DOM ---------- */
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const cv = $<HTMLCanvasElement>('cv');
+const ctx = cv.getContext('2d')!;
+const stars = makeStarfield();
+
+/* ---------- state ---------- */
+interface Flight { r: SimResult; idx: number; fast: boolean; ei: number; zp: number; zs: number }
+interface Drag {
+  i: number; from: 'tray' | 'chip' | 'board'; orig: Placed | null; sx: number; sy: number;
+  on: boolean; x: number; y: number; dx: number; dy: number; ok: boolean; inside: boolean; touch: boolean; id: number;
+}
+interface Particle { x: number; y: number; vx: number; vy: number; l: number; r: number; c: string }
+interface Popup { j: number; x: number; y: number; txt: string; c: string; l: number }
+
+let date = '';
+let levels: Level[] | null = null;
+let day: DayState = { date: '', legs: [] };
+let cur = 0;
+let placed: Placed[] = [];
+let preview: SimResult | null = null;
+let fly: Flight | null = null;
+let showSolution = false;
+let solutionRun: SimResult | null = null;
+let drag: Drag | null = null;
+let particles: Particle[] = [];
+let pulses: { x: number; y: number; l: number }[] = [];
+let popups: Popup[] = [];
+let flights: Record<number, SimResult> = {};
+let stats = store.stats();
+let scale = 0.5, dpr = 1;
+
+const fmt = (n: number) => n.toLocaleString('en-US');
+const dayTotal = () => day.legs.reduce((a, g) => a + (g.done && g.res ? g.res.sc : 0), 0);
+const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+function saveDay(): void {
+  day.legs[cur].placed = placed;
+  store.saveDay(day);
+}
+
+/* ---------- drawing ---------- */
+function strokePath(P: Float32Array, n: number, color: string, width: number, dash?: number[]): void {
+  const c = ctx;
+  c.save();
+  c.strokeStyle = color; c.lineWidth = width; c.lineCap = 'round';
+  if (dash) c.setLineDash(dash);
+  c.beginPath(); c.moveTo(P[0], P[1]);
+  for (let i = 1; i < n; i++) c.lineTo(P[i * 2], P[i * 2 + 1]);
+  c.stroke(); c.restore();
+}
+
+function draw(t: number): void {
+  const c = ctx;
+  c.setTransform(scale * dpr, 0, 0, scale * dpr, 0, 0);
+  c.clearRect(0, 0, W, H);
+  c.save();
+  c.beginPath(); c.roundRect(0, 0, W, H, 12 / scale); c.clip();
+  c.drawImage(stars, 0, 0);
+  c.restore();
+  c.strokeStyle = 'rgba(255,255,255,.1)'; c.lineWidth = 1 / scale;
+  c.beginPath(); c.roundRect(0.5 / scale, 0.5 / scale, W - 1 / scale, H - 1 / scale, 12 / scale); c.stroke();
+  if (!levels) return;
+
+  const lv = levels[cur], leg = day.legs[cur];
+  if (lv.neb) {
+    const n = lv.neb, g = c.createRadialGradient(n.x, n.y, n.r * 0.1, n.x, n.y, n.r);
+    g.addColorStop(0, 'rgba(178,140,255,.32)'); g.addColorStop(0.7, 'rgba(255,143,184,.14)'); g.addColorStop(1, 'rgba(255,143,184,0)');
+    c.fillStyle = g; c.beginPath(); c.arc(n.x, n.y, n.r, 0, 7); c.fill();
+    c.save(); c.setLineDash([4, 10]); c.strokeStyle = 'rgba(178,140,255,.35)'; c.lineWidth = 2;
+    c.beginPath(); c.arc(n.x, n.y, n.r, 0, 7); c.stroke(); c.restore();
+    drawLabel(c, 'nebula, slows you', n.x, n.y + 6, scale);
+  }
+
+  const visible = showSolution && lv.sol ? lv.sol : placed;
+  const ringed: [Kind, number, number, boolean][] = [
+    ...visible.map((p) => [lv.inv[p.i], p.x, p.y, false] as [Kind, number, number, boolean]),
+    ...lv.fixed.map((f) => ['fixed', f.x, f.y, false] as [Kind, number, number, boolean]),
+    ['home', lv.home.x, lv.home.y, false],
+  ];
+  if (drag?.on) ringed.push([lv.inv[drag.i], drag.x, drag.y, true]);
+  for (const [k, x, y, hot] of ringed) drawRings(c, k, x, y, hot);
+
+  lv.rocks.forEach((o) => drawRock(c, o));
+  for (const f of lv.fixed) { drawBody(c, 'fixed', f.x, f.y, K.fixed.r, t); drawLabel(c, 'fixed', f.x, f.y + K.fixed.r + 28, scale); }
+  drawBody(c, 'home', lv.home.x, lv.home.y, K.home.r, t);
+  drawLabel(c, 'home', lv.home.x, lv.home.y + K.home.r + 30, scale);
+  for (const p of visible) {
+    c.globalAlpha = showSolution ? 0.75 : 1;
+    drawBody(c, lv.inv[p.i], p.x, p.y, K[lv.inv[p.i]].r, t);
+    c.globalAlpha = 1;
+  }
+
+  const L = lv.L;
+  c.fillStyle = '#3a3468'; c.beginPath(); c.ellipse(L.x, L.y + 12, 30, 9, 0, 0, 7); c.fill();
+  c.fillStyle = 'rgba(125,255,168,.6)'; c.beginPath(); c.ellipse(L.x, L.y + 10, 18, 4, 0, 0, 7); c.fill();
+
+  if (showSolution && solutionRun?.P) strokePath(solutionRun.P, solutionRun.cnt, 'rgba(125,255,168,.7)', 4, [10, 10]);
+
+  let ship: { x: number; y: number; P: Float32Array; n: number } | null = null;
+  if (fly && fly.r.P) {
+    const n = Math.min(fly.r.cnt, Math.floor(fly.idx) + 1);
+    strokePath(fly.r.P, n, 'rgba(125,255,168,.25)', 10);
+    strokePath(fly.r.P, n, 'rgba(200,255,220,.9)', 3);
+    ship = { x: fly.r.P[(n - 1) * 2], y: fly.r.P[(n - 1) * 2 + 1], P: fly.r.P, n };
+  } else if (leg.done && leg.res && !showSolution) {
+    const r = flights[cur] ?? (flights[cur] = simulate(lv, leg.placed, true));
+    strokePath(r.P!, r.cnt, 'rgba(200,255,220,.6)', 3);
+    const ex = r.P![(r.cnt - 1) * 2], ey = r.P![(r.cnt - 1) * 2 + 1];
+    if (r.o === 'land') ship = { x: ex, y: ey, P: r.P!, n: r.cnt };
+    else drawCross(c, ex, ey, 10, '#ff8fb8');
+  } else if (!leg.done && preview?.P) {
+    const P = preview.P, n = Math.min(preview.cnt, PREV + 1);
+    c.lineWidth = 4; c.lineCap = 'round';
+    for (let i = 0; i < n - 1; i += 3) {
+      const j = Math.min(n - 1, i + 3);
+      c.strokeStyle = `rgba(125,255,168,${Math.max(0, 0.95 * (1 - i / PREV))})`;
+      c.beginPath(); c.moveTo(P[i * 2], P[i * 2 + 1]);
+      for (let q = i + 1; q <= j; q++) c.lineTo(P[q * 2], P[q * 2 + 1]);
+      c.stroke();
+    }
+    if (preview.cnt <= PREV + 1 && preview.o !== 'land') {
+      drawCross(c, P[(preview.cnt - 1) * 2], P[(preview.cnt - 1) * 2 + 1], 9, 'rgba(255,143,184,.9)');
+    }
+  }
+  if (ship) {
+    const i = Math.max(0, ship.n - 3), tilt = Math.max(-0.45, Math.min(0.45, (ship.x - ship.P[i * 2]) / 14));
+    drawShip(c, ship.x, ship.y, 17, t, tilt);
+  } else if (!leg.done || showSolution) drawShip(c, L.x, L.y - 5, 17, t, 0);
+
+  particles = particles.filter((p) => (p.l -= 1 / 60) > 0);
+  for (const p of particles) {
+    p.x += p.vx / 60; p.y += p.vy / 60;
+    c.globalAlpha = Math.min(1, p.l * 1.5); c.fillStyle = p.c;
+    c.beginPath(); c.arc(p.x, p.y, p.r, 0, 7); c.fill();
+  }
+  pulses = pulses.filter((r) => (r.l -= 1 / 60) > 0);
+  for (const r of pulses) {
+    c.globalAlpha = Math.min(1, r.l); c.strokeStyle = '#7dffa8'; c.lineWidth = 4;
+    c.beginPath(); c.arc(r.x, r.y, K.home.r + (1 - r.l) * 160, 0, 7); c.stroke();
+  }
+  popups = popups.filter((p) => (p.l -= 1 / 60) > 0);
+  c.textAlign = 'center';
+  for (const p of popups) {
+    p.y -= 0.5;
+    c.globalAlpha = Math.min(1, p.l);
+    c.font = `600 ${Math.max(13 / scale, 22)}px ${FONT}`;
+    c.lineWidth = 5; c.strokeStyle = 'rgba(6,7,15,.85)'; c.strokeText(p.txt, p.x, p.y);
+    c.fillStyle = p.c; c.fillText(p.txt, p.x, p.y);
+  }
+  c.globalAlpha = 1;
+  if (fly) {
+    const size = Math.max(13 / scale, 22);
+    c.textAlign = 'left'; c.font = `500 ${size}px ${FONT}`; c.fillStyle = 'rgba(236,236,239,.8)';
+    c.fillText(`Zones +${fly.zp}`, 28, size + 22);
+  }
+  if (drag?.on) {
+    const k = lv.inv[drag.i];
+    c.globalAlpha = drag.ok ? 1 : 0.55;
+    drawBody(c, k, drag.x, drag.y, K[k].r, t);
+    c.globalAlpha = 1;
+    if (!drag.ok && drag.inside) {
+      c.strokeStyle = '#ff6b8a'; c.lineWidth = 4;
+      c.beginPath(); c.arc(drag.x, drag.y, K[k].r + 10, 0, 7); c.stroke();
+    }
+  }
+}
+
+let lastFrame = 0;
+function frame(ms: number): void {
+  requestAnimationFrame(frame);
+  const t = ms / 1000, dt = Math.min(0.05, t - lastFrame || 0);
+  lastFrame = t;
+  if (fly) {
+    fly.idx += dt * 120 * (fly.fast ? 6 : 1.7);
+    while (fly.ei < fly.r.ev.length && fly.r.ev[fly.ei][0] <= fly.idx) {
+      const [, j, a, b] = fly.r.ev[fly.ei++], [k, sx, sy] = fly.r.src[j];
+      fly.zs += b - a;
+      const nz = Math.round(fly.r.per * fly.zs), inc = nz - fly.zp;
+      fly.zp = nz;
+      const stack = popups.filter((q) => q.j === j).length;
+      popups.push({ j, x: sx, y: sy - K[k].r - 24 - stack * 34, txt: `+${inc} ${RING_NAME[b]}`, c: COLOR[k], l: 1.6 });
+      tone(440 + b * 140, 0.16, 'triangle', 0.09);
+    }
+    if (fly.idx >= fly.r.cnt - 1) finishFlight();
+  }
+  draw(t);
+}
+
+/* ---------- layout ---------- */
+function layout(): void {
+  const wrap = $('wrap');
+  scale = Math.max(0.1, Math.min(wrap.clientWidth / W, wrap.clientHeight / H));
+  dpr = Math.min(2, window.devicePixelRatio || 1);
+  const stage = $('stage');
+  stage.style.width = `${W * scale}px`;
+  stage.style.height = `${H * scale}px`;
+  cv.width = Math.round(W * scale * dpr);
+  cv.height = Math.round(H * scale * dpr);
+}
+
+/* ---------- panel ---------- */
+function renderLegs(): void {
+  $('legs').innerHTML = day.legs.map((g, i) =>
+    `<button class="leg" data-i="${i}" aria-current="${i === cur}">Leg ${i + 1}<small>${g.done && g.res ? `${g.res.sc} pts` : i === cur ? 'Now' : 'Ready'}</small></button>`,
+  ).join('');
+}
+
+function renderTray(): void {
+  const lv = levels![cur], leg = day.legs[cur], used = new Set(placed.map((p) => p.i));
+  const tray = $('tray');
+  tray.innerHTML = '';
+  lv.inv.forEach((k, i) => {
+    const b = document.createElement('button');
+    b.className = 'chip' + (used.has(i) ? ' used' : '');
+    b.dataset.i = String(i);
+    b.setAttribute('aria-label', (used.has(i) ? 'Take back ' : 'Place ') + K[k].name);
+    b.appendChild(iconCanvas(k));
+    const label = document.createElement('span');
+    label.innerHTML = `<b>${K[k].name}</b><small>${used.has(i) ? 'Placed' : K[k].tip}</small>`;
+    b.appendChild(label);
+    b.disabled = leg.done;
+    tray.appendChild(b);
+  });
+  $<HTMLButtonElement>('launch').disabled = leg.done || !!fly;
+  $<HTMLButtonElement>('clear').disabled = leg.done || !!fly;
+  $('launch').textContent = leg.done ? 'Launched' : 'Launch';
+}
+
+function renderCard(): void {
+  const leg = day.legs[cur], card = $('card');
+  if (!leg.done || !leg.res || fly) { card.hidden = true; return; }
+  const r = leg.res;
+  card.hidden = false;
+  $('big').textContent = `${r.sc} / ${LEG_POINTS}`;
+  $('big').className = r.o === 'land' ? 'win' : '';
+  const miss = r.o === 'land' ? '' : `, ${(r.d / LY).toFixed(1)} ly from home`;
+  $('sub').textContent = `${CAUSE[r.o]}${miss} · Home +${r.hp} · Zones +${r.zp}`;
+  const sol = $<HTMLButtonElement>('solB');
+  sol.textContent = showSolution ? 'Show my flight' : 'Show a route that works';
+  sol.hidden = r.o === 'land' || !levels![cur].sol;
+  $('nextB').textContent = day.legs.some((g) => !g.done) ? 'Next leg' : 'See results';
+}
+
+function refresh(): void {
+  preview = day.legs[cur].done ? null : simulate(levels![cur], placed, true);
+  renderLegs(); renderTray(); renderCard();
+  $('story').textContent = day.legs[cur].done
+    ? `Leg ${cur + 1} of 3 complete.`
+    : `Leg ${cur + 1} of 3. Place your objects, check the preview, then launch.`;
+}
+
+function goLeg(i: number): void {
+  if (fly) return;
+  cur = i;
+  placed = (day.legs[i].placed ?? []).map((p) => ({ ...p }));
+  showSolution = false;
+  solutionRun = null;
+  refresh();
+}
+
+function changed(): void { saveDay(); refresh(); }
+
+/* ---------- input ---------- */
+function toWorld(cx: number, cy: number) {
+  const r = cv.getBoundingClientRect();
+  return { x: (cx - r.left) / scale, y: (cy - r.top) / scale };
+}
+
+function startDrag(e: PointerEvent, i: number, from: Drag['from'], orig: Placed | null): Drag {
+  unlockAudio();
+  drag = {
+    i, from, orig, sx: e.clientX, sy: e.clientY, on: false, x: -999, y: -999, dx: 0, dy: 0,
+    ok: false, inside: false, touch: e.pointerType !== 'mouse', id: e.pointerId,
+  };
+  return drag;
+}
+
+function autoPlace(i: number): Placed | null {
+  const lv = levels![cur], k = lv.inv[i];
+  for (let r = 0; r < 600; r += 30) {
+    for (let a = 0; a < 12; a++) {
+      const x = W / 2 + Math.cos(a * Math.PI / 6 + i) * r, y = H / 2 + Math.sin(a * Math.PI / 6 + i) * r;
+      if (validPos(lv, placed, k, x, y)) return { i, x: Math.round(x), y: Math.round(y) };
+    }
+  }
+  return null;
+}
+
+function placeSound(): void { tone(300, 0.12, 'sine', 0.12); vibrate(10); }
+function returnSound(): void { tone(240, 0.1, 'triangle', 0.08); }
+
+function endDrag(e: PointerEvent): void {
+  if (!drag || e.pointerId !== drag.id) return;
+  const d = drag;
+  drag = null;
+  document.querySelectorAll('.chip.lift').forEach((b) => b.classList.remove('lift'));
+  if (e.type === 'pointercancel') { if (d.orig) placed.push(d.orig); changed(); return; }
+  if (!d.on) {
+    if (d.from === 'tray') { const p = autoPlace(d.i); if (p) { placed.push(p); placeSound(); } }
+    else if (d.from === 'board' && d.orig) placed.push(d.orig);
+    else returnSound();
+  } else if (d.ok) {
+    placed.push({ i: d.i, x: Math.round(d.x), y: Math.round(d.y) });
+    placeSound();
+  } else if (d.inside && d.orig) placed.push(d.orig);
+  else returnSound();
+  changed();
+}
+
+function bindInput(): void {
+  $('tray').addEventListener('pointerdown', (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLButtonElement>('.chip');
+    if (!b || b.disabled || fly) return;
+    e.preventDefault();
+    const i = Number(b.dataset.i), j = placed.findIndex((p) => p.i === i);
+    if (j >= 0) startDrag(e, i, 'chip', placed.splice(j, 1)[0]);
+    else startDrag(e, i, 'tray', null);
+    b.classList.add('lift');
+  });
+
+  cv.addEventListener('pointerdown', (e) => {
+    unlockAudio();
+    if (fly) { fly.fast = true; return; }
+    if (!levels || day.legs[cur].done) return;
+    const w = toWorld(e.clientX, e.clientY), lv = levels[cur];
+    const reach = e.pointerType === 'mouse' ? 10 : 26;
+    let best = -1, bestD = 1e9;
+    placed.forEach((p, j) => {
+      const d = Math.hypot(p.x - w.x, p.y - w.y);
+      if (d < K[lv.inv[p.i]].r + reach && d < bestD) { bestD = d; best = j; }
+    });
+    if (best < 0) return;
+    e.preventDefault();
+    const o = placed.splice(best, 1)[0];
+    const d = startDrag(e, o.i, 'board', o);
+    Object.assign(d, { on: true, x: o.x, y: o.y, ok: true, inside: true, dx: o.x - w.x, dy: o.y - w.y });
+    tone(520, 0.08, 'triangle', 0.08);
+  });
+
+  addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.id || !levels) return;
+    if (!drag.on && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 7) return;
+    if (!drag.on) { drag.on = true; tone(520, 0.08, 'triangle', 0.08); }
+    // On touch screens, float the object above the finger so it stays visible.
+    const lift = drag.touch && drag.from !== 'board' ? 70 : 0;
+    const w = toWorld(e.clientX, e.clientY - lift);
+    if (drag.from === 'board') { w.x += drag.dx; w.y += drag.dy; }
+    drag.x = w.x; drag.y = w.y;
+    drag.inside = w.x > 0 && w.x < W && w.y > 0 && w.y < H;
+    drag.ok = drag.inside && validPos(levels[cur], placed, levels[cur].inv[drag.i], w.x, w.y);
+  });
+  addEventListener('pointerup', endDrag);
+  addEventListener('pointercancel', endDrag);
+
+  $('clear').addEventListener('click', () => { if (!fly) { placed = []; changed(); } });
+  $('legs').addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>('.leg');
+    if (b) goLeg(Number(b.dataset.i));
+  });
+  $('launch').addEventListener('click', launch);
+  $('solB').addEventListener('click', () => {
+    showSolution = !showSolution;
+    if (showSolution && !solutionRun && levels![cur].sol) solutionRun = simulate(levels![cur], levels![cur].sol!, true);
+    renderCard();
+  });
+  $('nextB').addEventListener('click', () => {
+    const n = day.legs.findIndex((g) => !g.done);
+    if (n < 0) openStats(); else goLeg(n);
+  });
+}
+
+/* ---------- flight ---------- */
+function launch(): void {
+  if (fly || !levels || day.legs[cur].done) return;
+  unlockAudio();
+  fly = { r: simulate(levels[cur], placed, true), idx: 0, fast: false, ei: 0, zp: 0, zs: 0 };
+  noise(0.9, 0.18, 600);
+  tone(180, 0.9, 'sawtooth', 0.05, 520);
+  renderTray();
+  $('card').hidden = true;
+}
+
+function finishFlight(): void {
+  if (!fly || !levels) return;
+  const r = fly.r;
+  fly = null;
+  const res: LegResult = { o: r.o, d: Math.round(r.d * 10) / 10, zp: r.zp, hp: r.hp, sc: r.sc };
+  day.legs[cur] = { placed, done: true, res };
+  flights[cur] = r;
+  const x = r.P![(r.cnt - 1) * 2], y = r.P![(r.cnt - 1) * 2 + 1];
+  if (r.o === 'land') {
+    const { home } = levels[cur];
+    pulses.push({ ...home, l: 1 }, { ...home, l: 1.5 });
+    [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.35, 'sine', 0.12, 0, i * 0.1));
+    vibrate([20, 40, 20]);
+  } else {
+    if (r.o !== 'drift' && r.o !== 'lost') {
+      const col = r.o === 'burn' ? '#ffd447' : r.o === 'eaten' ? '#c86bff' : '#ff8fb8';
+      for (let i = 0; i < 26; i++) {
+        const a = Math.random() * 7, v = 60 + Math.random() * 220;
+        particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, l: 0.6 + Math.random() * 0.6, r: 3 + Math.random() * 4, c: i % 3 ? col : '#fff' });
+      }
+      noise(0.5, 0.25, r.o === 'eaten' ? 200 : 1400);
+    } else tone(400, 0.8, 'sine', 0.08, 120);
+    vibrate(40);
+  }
+  store.saveDay(day);
+  if (day.legs.every((g) => g.done)) {
+    if (stats.last !== date) {
+      stats.streak = stats.last === previousDay(date) ? stats.streak + 1 : 1;
+      stats.best = Math.max(stats.best, stats.streak);
+      stats.played++;
+      stats.landed += day.legs.filter((g) => g.res?.o === 'land').length;
+      stats.top = Math.max(stats.top ?? 0, dayTotal());
+      stats.last = date;
+      store.saveStats(stats);
+    }
+    setTimeout(openStats, 1400);
+  }
+  refresh();
+}
+
+/* ---------- modals ---------- */
+const open = (id: string) => { $(id).hidden = false; };
+
+function shareText(): string {
+  return `Alienle #${dayNumber(date)} 👽 ${fmt(dayTotal())} / ${fmt(LEG_POINTS * 3)}\n`
+    + day.legs.map((g) => (g.done && g.res ? `${EMOJI[g.res.o]} ${g.res.sc}` : '⬛ —')).join('  ');
+}
+
+function openStats(): void {
+  const done = day.legs.every((g) => g.done);
+  $('sumT').textContent = `${fmt(dayTotal())} / ${fmt(LEG_POINTS * 3)}`;
+  $('sumR').innerHTML = day.legs.map((g, i) => {
+    const r = g.res;
+    const what = g.done && r ? (r.o === 'land' ? 'Landed' : `${(r.d / LY).toFixed(1)} ly away`) : 'Not flown yet';
+    return `<div><span>Leg ${i + 1} · ${what}</span><span class="${r?.o === 'land' ? 'w' : ''}">${g.done && r ? r.sc : ''}</span></div>`;
+  }).join('');
+  const streak = stats.last && (stats.last === date || stats.last === previousDay(date)) ? stats.streak : 0;
+  $('sumS').innerHTML = ([[streak, 'Streak'], [stats.best, 'Best streak'], [fmt(stats.top ?? 0), 'Top day']] as [number | string, string][])
+    .reduce((html, [v, l]) => html + `<div><b>${escapeHtml(String(v))}</b><small>${l}</small></div>`, `<div><b>${stats.played}</b><small>Days</small></div>`);
+  const box = $('shareBox');
+  box.innerHTML = '';
+  if (done) {
+    const pre = document.createElement('pre');
+    pre.textContent = shareText();
+    const b = document.createElement('button');
+    b.className = 'go'; b.style.width = '100%'; b.textContent = 'Copy result';
+    b.addEventListener('click', () => {
+      navigator.clipboard.writeText(shareText()).then(
+        () => { b.textContent = 'Copied!'; },
+        () => {
+          const range = document.createRange(); range.selectNodeContents(pre);
+          const sel = getSelection(); sel?.removeAllRanges(); sel?.addRange(range);
+          b.textContent = 'Selected, press copy';
+        },
+      );
+    });
+    box.append(pre, b);
+  }
+  open('statM');
+  countdown();
+}
+
+function countdown(): void {
+  const now = new Date(), midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  const s = (Math.max(0, midnight.getTime() - now.getTime()) / 1000) | 0;
+  $('cd').textContent = `${pad((s / 3600) | 0)}:${pad(((s / 60) | 0) % 60)}:${pad(s % 60)}`;
+}
+
+function bindModals(): void {
+  document.querySelectorAll<HTMLElement>('.modal').forEach((m) => m.addEventListener('click', (e) => {
+    const target = e.target as HTMLElement;
+    if (target === m || target.closest('[data-close]')) m.hidden = true;
+  }));
+  addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') document.querySelectorAll<HTMLElement>('.modal').forEach((m) => { m.hidden = true; });
+  });
+  $('helpB').addEventListener('click', () => open('helpM'));
+  $('statB').addEventListener('click', openStats);
+  $('sndB').addEventListener('click', () => { unlockAudio(); updateSound(!soundOn()); tone(660, 0.1, 'sine', 0.1); });
+
+  const objects: [Kind | 'rock' | 'neb', string, string][] = [
+    ['planet', 'Planet', 'Medium pull, short range. Good for gentle curves.'],
+    ['sun', 'Sun', 'Strong pull that reaches far. Touching it ends the flight.'],
+    ['hole', 'Black hole', 'Weak far away, huge up close. Slingshot past it or fall in.'],
+    ['rep', 'Repulsor', 'Pushes you away. Shows up on some days.'],
+    ['rock', 'Asteroids', 'Crash on contact.'],
+    ['neb', 'Nebula', 'Slows you down while you are inside.'],
+    ['fixed', 'Fixed planet', "Pulls like a planet. You can't move it."],
+    ['home', 'Home', 'Touch it to land. It pulls a little too.'],
+  ];
+  for (const [k, name, text] of objects) {
+    const el = document.createElement('div');
+    el.className = 'obj';
+    el.appendChild(iconCanvas(k));
+    const tx = document.createElement('div');
+    tx.innerHTML = `<b>${name}</b><small>${text}</small>`;
+    el.appendChild(tx);
+    $('objs').appendChild(el);
+  }
+}
+
+function updateSound(on: boolean): void {
+  setSoundOn(on);
+  store.saveSound(on);
+  $('sndW').style.display = on ? '' : 'none';
+  $('sndX').style.display = on ? 'none' : '';
+  $('sndB').setAttribute('aria-pressed', String(on));
+}
+
+/* ---------- boot ---------- */
+async function loadDay(): Promise<void> {
+  date = todayStr();
+  $('meta').textContent = `#${dayNumber(date)} · ${new Date().toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`;
+  levels = null;
+  $('load').hidden = false;
+  $('stage').style.visibility = 'hidden';
+  $('card').hidden = true;
+
+  let lv = store.levels(date);
+  if (!lv || lv.length !== 3) {
+    lv = await generateDay(date, (i) => { $('bar').style.width = `${(i / 3) * 100 + 8}%`; });
+    store.saveLevels(date, lv);
+  }
+  $('bar').style.width = '100%';
+  levels = lv;
+  flights = {};
+  const saved = store.day();
+  day = saved && saved.date === date ? saved : { date, legs: [0, 1, 2].map(() => ({ placed: [], done: false, res: null })) };
+  const next = day.legs.findIndex((g) => !g.done);
+  $('load').hidden = true;
+  $('stage').style.visibility = '';
+  layout();
+  goLeg(next < 0 ? 0 : next);
+}
+
+export function startGame(): void {
+  const saved = store.sound();
+  updateSound(saved ?? !matchMedia('(pointer: coarse)').matches);
+  bindInput();
+  bindModals();
+  new ResizeObserver(layout).observe($('wrap'));
+  requestAnimationFrame(frame);
+  if (!store.seenHelp()) { store.markHelpSeen(); open('helpM'); }
+  void loadDay();
+  // Roll over to the next puzzle at local midnight.
+  setInterval(() => {
+    countdown();
+    if (date && todayStr() !== date && !fly) void loadDay();
+  }, 1000);
+  if (reduceMotion) document.documentElement.classList.add('reduce-motion');
+}

@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#141416">
+<title>alienle</title>
+<meta name="description" content="A daily gravity puzzle. Place planets, suns and black holes to bend the ship's path home. Three new legs every day, one launch each.">
+<meta property="og:title" content="alienle">
+<meta property="og:description" content="A daily gravity puzzle. Three legs a day, one launch each.">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+</head>
+<body>
+<div id="app">
+ <header>
+  <div id="brand"><h1>alienle</h1><span id="meta"></span></div>
+  <div class="icons">
+   <button class="ib" id="helpB" aria-label="How to play"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01"/></svg></button>
+   <button class="ib" id="statB" aria-label="Results and streak"><svg viewBox="0 0 24 24"><path d="M5 20V11M12 20V5M19 20v-6"/></svg></button>
+   <button class="ib" id="sndB" aria-label="Sound"><svg viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6L8 10z"/><path id="sndW" d="M16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/><path id="sndX" d="M17 9.5l5 5M22 9.5l-5 5"/></svg></button>
+  </div>
+ </header>
+ <main>
+  <section id="wrap">
+   <div id="stage">
+    <canvas id="cv" aria-label="Space map"></canvas>
+    <div id="card" hidden>
+     <div id="big"></div>
+     <div id="sub"></div>
+     <div class="row"><button class="ghost" id="solB">Show a route that works</button><button class="go" id="nextB">Next leg</button></div>
+    </div>
+   </div>
+   <div id="load">Charting today's skies<i><b id="bar"></b></i></div>
+  </section>
+  <aside id="panel">
+   <nav id="legs"></nav>
+   <p id="story"></p>
+   <div id="trayRow">
+    <div id="tray"></div>
+    <div id="acts"><button id="clear" aria-label="Take all objects back">Clear</button><button class="go" id="launch" style="flex:1">Launch</button></div>
+   </div>
+  </aside>
+ </main>
+</div>
+
+<div class="modal" id="helpM" hidden>
+ <div class="sheet">
+  <button class="ib x" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  <h2>How to play</h2>
+  <p>Guide the ship home. There are three new legs every day, the same for everyone.</p>
+  <p>Drag your objects onto the map to bend the ship's path. Drag one off the map to take it back. You can see the first 10% of the flight. Then you get <b>one launch</b>.</p>
+  <p>Each leg is worth up to <b>500 points</b>. Getting home is worth up to 200: landing gets all of it, a near miss gets some, and a crash gets none. Flying through gravity zones is worth up to 300: every object has three rings, and the deeper you go (outer, middle, inner), the more points it gives. Thread the inner ring of everything and still land for a perfect leg.</p>
+  <div class="objs" id="objs"></div>
+  <button class="go" data-close style="width:100%">Start</button>
+ </div>
+</div>
+
+<div class="modal" id="statM" hidden>
+ <div class="sheet">
+  <button class="ib x" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  <h2 id="sumT">Today's flights</h2>
+  <div class="res" id="sumR"></div>
+  <div class="stats" id="sumS"></div>
+  <div id="shareBox"></div>
+  <p class="note">Next Alienle in <span class="cd" id="cd"></span></p>
+ </div>
+</div>
+
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>
