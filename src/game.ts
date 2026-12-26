@@ -1,15 +1,16 @@
 import {
   CAUSE, COLOR, EMOJI, FONT, H, K, LEG_POINTS, LY, PREV, PROBE_COST, RING_NAME, SITE_URL, W, type Kind,
 } from './config';
-import { generateDay, practiceLevel, tutorialParts, validPos } from './levels';
+import { generateDay, generateLevel, practiceLevel, tutorialParts, validPos } from './levels';
 import { legScore, simulate, type Level, type Point, type Placed, type SimResult } from './physics';
 import {
   drawBody, drawCross, drawLabel, drawRings, drawRock, drawShip, iconCanvas, makeStarfield, reduceMotion,
 } from './render';
 import { setSoundOn, sfx, soundOn, unlockAudio, vibrate } from './audio';
 import {
-  dayNumber, pad, previousDay, store, todayStr, type DayState, type LegResult, type LegState,
+  dayNumber, pad, previousDay, store, todayStr, type DayState, type EndlessSave, type LegResult, type LegState,
 } from './storage';
+import { seedRng } from './rng';
 
 /* ---------- DOM ---------- */
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -55,7 +56,8 @@ let pulses: { x: number; y: number; l: number }[] = [];
 let popups: Popup[] = [];
 let flights: Record<number, SimResult> = {};
 let stats = store.stats();
-type Mode = 'daily' | 'practice' | 'tutorial';
+type Mode = 'daily' | 'practice' | 'tutorial' | 'endless';
+type Pickable = 'daily' | 'practice' | 'endless';
 let mode: Mode = 'daily';
 const practice = {
   level: practiceLevel(),
@@ -78,9 +80,25 @@ const tut = {
 /** How close (world units) a drop must be to a tutorial target to snap onto it. */
 const SNAP = 70;
 
-const lvNow = (): Level => (mode === 'practice' ? practice.level : mode === 'tutorial' ? TUT[tut.part].lv : levels![cur]);
-const legNow = (): LegState => (mode === 'practice' ? practice.leg : mode === 'tutorial' ? tut.leg : day.legs[cur]);
-const flightKey = () => (mode === 'practice' ? -1 : mode === 'tutorial' ? -2 : cur);
+/* Secret mode: endless generated levels behind a password, one launch each. */
+let endless: EndlessSave | null = store.endless();
+/** The next secret-mode level, built in the background while the current one is played. */
+let endlessNext: { n: number; p: Promise<Level> } | null = null;
+let endlessBusy = false;
+/**
+ * The password ("rocky", any letter case) is kept only as a hash, so it is not
+ * sitting in the page as plain text. This keeps casual players out; it is not security.
+ */
+const SECRET_HASH = 0x45f6c0b7;
+function hashText(t: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h >>> 0;
+}
+
+const lvNow = (): Level => (mode === 'practice' ? practice.level : mode === 'tutorial' ? TUT[tut.part].lv : mode === 'endless' ? endless!.lv : levels![cur]);
+const legNow = (): LegState => (mode === 'practice' ? practice.leg : mode === 'tutorial' ? tut.leg : mode === 'endless' ? endless!.leg : day.legs[cur]);
+const flightKey = () => (mode === 'practice' ? -1 : mode === 'tutorial' ? -2 : mode === 'endless' ? -3 : cur);
 
 /** The latest probe flight on the leg on screen, if one was sent and the leg is not flown yet. */
 function probePath(): SimResult | null {
@@ -99,6 +117,7 @@ const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt
 function saveDay(): void {
   if (mode === 'practice') { practice.leg.placed = placed; return; }
   if (mode === 'tutorial') { tut.leg.placed = placed; return; }
+  if (mode === 'endless') { endless!.leg.placed = placed; store.saveEndless(endless!); return; }
   day.legs[cur].placed = placed;
   store.saveDay(day);
 }
@@ -296,7 +315,11 @@ function renderModes(): void {
     b.setAttribute('aria-pressed', String(b.dataset.m === mode));
   });
   $('legs').hidden = mode !== 'daily';
-  $('drawerL').textContent = mode === 'practice' ? 'Practice' : mode === 'tutorial' ? 'Tutorial' : 'Today';
+  $('drawerL').textContent = ({ daily: 'Today', practice: 'Practice', tutorial: 'Tutorial', endless: 'Secret mode' } as const)[mode];
+  const unlocked = store.secretUnlocked();
+  $('modes').classList.toggle('unlocked', unlocked);
+  $('secretSub').textContent = !unlocked ? 'Locked' : endlessBusy && !endless ? 'Charting…'
+    : endless && endless.played ? `Level ${endless.n} · ${fmt(endless.total)} pts` : 'Endless levels';
   const done = day.legs.filter((g) => g.done).length;
   const total = day.legs.reduce((t, g) => t + (g.res?.sc ?? 0), 0);
   $('todaySub').textContent = done === 3 ? `${total.toLocaleString('en-US')} / 1,500` : done ? `${done} of 3 legs done` : 'Daily puzzle';
@@ -350,7 +373,9 @@ function renderCard(): void {
   const sol = $<HTMLButtonElement>('solB');
   sol.textContent = showSolution ? 'Show my flight' : 'Show a route that works';
   sol.hidden = r.o === 'land' || !lvNow().sol;
-  $('nextB').textContent = mode === 'practice' ? 'Try again' : day.legs.some((g) => !g.done) ? 'Next leg' : 'See results';
+  $('nextB').textContent = mode === 'practice' ? 'Try again' : mode === 'endless' ? (endlessBusy ? 'Charting…' : 'Next level')
+    : day.legs.some((g) => !g.done) ? 'Next leg' : 'See results';
+  $<HTMLButtonElement>('nextB').disabled = mode === 'endless' && endlessBusy;
 }
 
 function hideCard(): void {
@@ -470,7 +495,10 @@ function refresh(): void {
     $('story').textContent = `Tutorial, part ${tut.part + 1} of 3. Follow the tips on the map.`;
     return;
   }
-  if (mode === 'practice') {
+  if (mode === 'endless') {
+    const e = endless!, run = e.played ? ` Run so far: ${fmt(e.total)} points, ${e.landed} of ${e.played} landed.` : '';
+    $('story').textContent = `Secret mode · Level ${e.n}. One launch, then on to the next.${run}`;
+  } else if (mode === 'practice') {
     const record = practice.tries ? ` Tries: ${practice.tries} · Best: ${practice.best}.` : '';
     $('story').textContent = `Practice. Launch as many times as you like; nothing here counts toward your streak.${record}`;
   } else {
@@ -498,9 +526,10 @@ function goLeg(i: number): void {
 
 function changed(): void { saveDay(); tutCheck(); refresh(); }
 
-function setMode(m: 'daily' | 'practice'): void {
+function setMode(m: Pickable): void {
   if (fly || m === mode || !levels) return;
   if (m === 'daily') { goLeg(cur); return; }
+  if (m === 'endless') { if (store.secretUnlocked()) void enterEndless(); else askPassword(); return; }
   mode = 'practice';
   placed = practice.leg.placed.map((p) => ({ ...p }));
   probeRun = null;
@@ -517,6 +546,84 @@ function retryPractice(): void {
   showSolution = false;
   solutionRun = null;
   refresh();
+}
+
+/* ---------- secret mode ---------- */
+function askPassword(): void {
+  const i = $<HTMLInputElement>('lockI');
+  i.value = ''; $('lockE').textContent = '';
+  open('lockM');
+  setTimeout(() => i.focus(), 30);
+}
+
+function tryPassword(e: Event): void {
+  e.preventDefault();
+  const i = $<HTMLInputElement>('lockI');
+  if (hashText(i.value.trim().toLowerCase()) === SECRET_HASH) {
+    store.unlockSecret();
+    $('lockM').hidden = true;
+    sfx.land();
+    void enterEndless();
+    return;
+  }
+  $('lockE').textContent = 'Wrong password.';
+  const f = $('lockF');
+  f.classList.remove('shake'); void f.offsetWidth; f.classList.add('shake');
+  sfx.back(); vibrate(30);
+  i.select();
+}
+
+const endlessSeed = (run: string, n: number) => `endless:${run}:${n}`;
+/** About 30% of levels get repulsors, like the daily "twist" days. */
+const endlessLevel = (run: string, n: number) => generateLevel(endlessSeed(run, n), seedRng(endlessSeed(run, n) + 'twist')() < 0.3);
+
+/** Start building level n+1 in the background, once per level. */
+function prefetchEndless(): void {
+  if (!endless || endlessNext?.n === endless.n + 1) return;
+  endlessNext = { n: endless.n + 1, p: endlessLevel(endless.seed, endless.n + 1) };
+}
+
+async function enterEndless(): Promise<void> {
+  if (endlessBusy) return;
+  if (!endless) {
+    // A new run: its own random seed, so every run's levels are different.
+    endlessBusy = true; renderModes();
+    const seed = Math.random().toString(36).slice(2, 10);
+    const lv = await endlessLevel(seed, 1);
+    endless = { seed, n: 1, lv, leg: { placed: [], done: false, res: null }, total: 0, played: 0, landed: 0 };
+    store.saveEndless(endless);
+    endlessBusy = false;
+  }
+  if (fly) return;
+  mode = 'endless';
+  placed = endless.leg.placed.map((p) => ({ ...p }));
+  probeRun = null;
+  showSolution = false;
+  solutionRun = null;
+  delete flights[-3];
+  refresh();
+  prefetchEndless();
+}
+
+async function nextEndless(): Promise<void> {
+  if (!endless || endlessBusy || fly) return;
+  prefetchEndless();
+  endlessBusy = true; refresh();
+  const lv = await endlessNext!.p;
+  endlessBusy = false;
+  endless.n++;
+  endless.lv = lv;
+  endless.leg = { placed: [], done: false, res: null };
+  store.saveEndless(endless);
+  endlessNext = null;
+  if (mode !== 'endless') { refresh(); return; }
+  placed = [];
+  probeRun = null;
+  showSolution = false;
+  solutionRun = null;
+  delete flights[-3];
+  refresh();
+  prefetchEndless();
 }
 
 /* ---------- input ---------- */
@@ -691,7 +798,7 @@ function bindInput(): void {
   $('modes').addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>('button[data-m]');
     if (!b) return;
-    setMode(b.dataset.m as 'daily' | 'practice');
+    setMode(b.dataset.m as Pickable);
     if (rail.classList.contains('open')) setTimeout(() => drawer(false), 120);
   });
   $('solB').addEventListener('click', () => {
@@ -701,6 +808,7 @@ function bindInput(): void {
     renderCard();
   });
   $('probe').addEventListener('click', sendProbe);
+  $('lockF').addEventListener('submit', tryPassword);
   $('coachSkip').addEventListener('click', () => setMode('daily'));
   $('coachGo').addEventListener('click', coachAction);
   $('coachAlt').addEventListener('click', () => setMode('practice'));
@@ -708,6 +816,7 @@ function bindInput(): void {
   $('peek').addEventListener('click', () => setTucked(false));
   $('nextB').addEventListener('click', () => {
     if (mode === 'practice') { retryPractice(); return; }
+    if (mode === 'endless') { void nextEndless(); return; }
     const n = day.legs.findIndex((g) => !g.done);
     if (n < 0) openStats(); else goLeg(n);
   });
@@ -756,6 +865,7 @@ function finishFlight(): void {
   const res: LegResult = { o: r.o, d: Math.round(r.d * 10) / 10, zp: r.zp, hp: r.hp, sc, ...(pp ? { pp } : {}) };
   if (mode === 'practice') practice.leg = { ...leg, placed, done: true, res };
   else if (mode === 'tutorial') tut.leg = { ...leg, placed, done: true, res };
+  else if (mode === 'endless') endless!.leg = { ...leg, placed, done: true, res };
   else day.legs[cur] = { ...leg, placed, done: true, res };
   flights[flightKey()] = r;
   const x = r.P![(r.cnt - 1) * 2], y = r.P![(r.cnt - 1) * 2 + 1];
@@ -779,6 +889,15 @@ function finishFlight(): void {
     if (r.o === 'land') tut.step = tut.part === 0 ? 'land1' : tut.part === 1 ? 'land2' : 'done';
     else tut.miss = CAUSE[r.o];
     refresh();
+    return;
+  }
+  if (mode === 'endless') {
+    const e = endless!;
+    e.played++; e.total += sc;
+    if (r.o === 'land') e.landed++;
+    store.saveEndless(e);
+    refresh();
+    popCard();
     return;
   }
   if (mode === 'practice') {
@@ -913,7 +1032,7 @@ async function loadDay(): Promise<void> {
   $('load').hidden = true;
   $('stage').style.visibility = '';
   layout();
-  if (mode === 'tutorial') { cur = next < 0 ? 0 : next; refresh(); } else goLeg(next < 0 ? 0 : next);
+  if (mode === 'tutorial' || mode === 'endless') { cur = next < 0 ? 0 : next; refresh(); } else goLeg(next < 0 ? 0 : next);
 }
 
 export function startGame(): void {
