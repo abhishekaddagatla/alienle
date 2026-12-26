@@ -43,6 +43,7 @@ Or from the command line: `npx vercel` (preview) and `npx vercel --prod` (produc
 - **Every level is checked** before it's used: the straight flight must miss home, and between 1 and 7 of 240 random placements must land. That keeps levels solvable and roughly equally hard.
 - **Physics** (`src/physics.ts`) uses only basic arithmetic and square roots so results match on every device.
 - **Scoring:** up to 200 points for getting home and up to 300 for flying through gravity rings, 500 per leg.
+- **Tutorial:** first-time visitors get three short guided flights (`tutorialParts` in `src/levels.ts`). The ? button replays it.
 - **Progress, streaks and settings** are saved in the player's browser (`localStorage`). There are no accounts and no backend.
 
 ## Project layout
