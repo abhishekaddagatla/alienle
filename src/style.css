@@ -103,9 +103,14 @@ main{flex:1;min-height:0;display:flex;flex-direction:column;gap:12px;margin-top:
 .res{display:grid;gap:0;margin:4px 0}
 .res div{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
 .res .w{color:var(--green);font-weight:600}
-#lockI{width:100%;min-height:48px;margin:6px 0 4px;padding:0 14px;border:1px solid var(--line);border-radius:8px;background:#0d0d0f;color:var(--ink);font:inherit;font-size:16px}
-#lockI:focus{outline:2px solid var(--ink);outline-offset:1px}
-#lockE{min-height:1.5em;margin:0 0 8px;color:#ff8fb8;font-size:13px}
+/* The secret mode gate: a black screen with a lock and a password box, nothing else. */
+#lockM{background:#000;animation:fadeIn .5s ease}
+#lockM .x{color:#3a3a40}
+#lockF{display:flex;flex-direction:column;align-items:center;gap:22px}
+.lockIcon{width:30px;height:30px;fill:none;stroke:#55555c;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+#lockI{width:min(70vw,220px);height:44px;padding:0 12px;border:0;border-bottom:1px solid #2a2a30;border-radius:0;background:none;color:var(--ink);font:inherit;font-size:20px;letter-spacing:.3em;text-align:center}
+#lockI:focus{outline:none;border-bottom-color:#6a6a72}
+@keyframes fadeIn{from{opacity:0}}
 #lockF.shake{animation:shake .4s ease}
 @keyframes shake{20%,60%{transform:translateX(-8px)}40%,80%{transform:translateX(8px)}}
 #lockShackle{transition:transform .3s ease}

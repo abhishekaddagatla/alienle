@@ -318,7 +318,7 @@ function renderModes(): void {
   $('drawerL').textContent = ({ daily: 'Today', practice: 'Practice', tutorial: 'Tutorial', endless: 'Secret mode' } as const)[mode];
   const unlocked = store.secretUnlocked();
   $('modes').classList.toggle('unlocked', unlocked);
-  $('secretSub').textContent = !unlocked ? 'Locked' : endlessBusy && !endless ? 'Charting…'
+  $('secretSub').textContent = !unlocked ? '???' : endlessBusy && !endless ? 'Charting…'
     : endless && endless.played ? `Level ${endless.n} · ${fmt(endless.total)} pts` : 'Endless levels';
   const done = day.legs.filter((g) => g.done).length;
   const total = day.legs.reduce((t, g) => t + (g.res?.sc ?? 0), 0);
@@ -551,7 +551,7 @@ function retryPractice(): void {
 /* ---------- secret mode ---------- */
 function askPassword(): void {
   const i = $<HTMLInputElement>('lockI');
-  i.value = ''; $('lockE').textContent = '';
+  i.value = '';
   open('lockM');
   setTimeout(() => i.focus(), 30);
 }
@@ -566,11 +566,10 @@ function tryPassword(e: Event): void {
     void enterEndless();
     return;
   }
-  $('lockE').textContent = 'Wrong password.';
   const f = $('lockF');
   f.classList.remove('shake'); void f.offsetWidth; f.classList.add('shake');
   sfx.back(); vibrate(30);
-  i.select();
+  i.value = '';
 }
 
 const endlessSeed = (run: string, n: number) => `endless:${run}:${n}`;

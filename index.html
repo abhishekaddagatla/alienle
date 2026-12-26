@@ -27,7 +27,7 @@
    <button id="railB" aria-label="Collapse sidebar" aria-expanded="true" title="Collapse sidebar"><svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M9.5 4.5v15"/><path class="chev" d="M15.5 10l-2 2 2 2"/></svg></button>
    <button data-m="daily" aria-pressed="true" title="Today"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg><span><b>Today</b><small id="todaySub">Daily puzzle</small></span></button>
    <button data-m="practice" aria-pressed="false" title="Practice"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r=".5"/></svg><span><b>Practice</b><small>Unlimited tries</small></span></button>
-   <button data-m="endless" aria-pressed="false" title="Secret mode"><svg viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path id="lockShackle" d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg><span><b>Secret mode</b><small id="secretSub">Locked</small></span></button>
+   <button data-m="endless" aria-pressed="false" title="Secret mode"><svg viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path id="lockShackle" d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg><span><b>Secret mode</b><small id="secretSub">???</small></span></button>
   </nav>
   <section id="wrap">
    <div id="stage">
@@ -60,13 +60,10 @@
 </div>
 
 <div class="modal" id="lockM" hidden>
- <form class="sheet" id="lockF" autocomplete="off">
-  <button type="button" class="ib x" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
-  <h2>Secret mode</h2>
-  <p>Endless levels, one launch each. Enter the password to get in.</p>
-  <input id="lockI" type="password" placeholder="Password" aria-label="Password" autocapitalize="off" spellcheck="false">
-  <p id="lockE" role="alert"></p>
-  <button class="go" type="submit" style="width:100%">Unlock</button>
+ <button type="button" class="ib x" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+ <form id="lockF" autocomplete="off">
+  <svg class="lockIcon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>
+  <input id="lockI" type="password" aria-label="Password" autocapitalize="off" spellcheck="false">
  </form>
 </div>
 
