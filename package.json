@@ -20,6 +20,7 @@
     "vitest": "^3.2.4"
   },
   "dependencies": {
-    "@fontsource/inter-tight": "^5.2.5"
+    "@fontsource/inter-tight": "^5.2.5",
+    "@vercel/analytics": "^2.0.1"
   }
 }
