@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LEG_POINTS, PROBE_COST } from '../src/config';
-import { generateDay, practiceLevel, validPos } from '../src/levels';
+import { generateDay, practiceLevel, tutorialParts, validPos } from '../src/levels';
 import { legScore, simulate } from '../src/physics';
 import { dayNumber, previousDay } from '../src/storage';
 
@@ -63,5 +63,27 @@ describe('probes', () => {
   });
   it('never scores below zero', () => {
     expect(legScore(30, 2).sc).toBe(0);
+  });
+});
+
+describe('tutorial', () => {
+  const parts = tutorialParts();
+  const onTargets = (i: number) => parts[i].targets.map((t, j) => ({ i: j, ...t }));
+
+  it('does not land without help', () => {
+    expect(simulate(parts[0].lv, []).o).not.toBe('land');
+  });
+  it('lands from every set of target spots, and the spots are legal', () => {
+    parts.forEach((part, i) => {
+      const pl = onTargets(i);
+      expect(simulate(part.lv, pl).o).toBe('land');
+      for (const p of pl) expect(validPos(part.lv, pl.filter((q) => q !== p), part.lv.inv[p.i], p.x, p.y)).toBe(true);
+    });
+  });
+  it('scores more as it goes: outer ring first, then perfect legs', () => {
+    const sc = parts.map((part, i) => simulate(part.lv, onTargets(i)).sc);
+    expect(sc[0]).toBeLessThan(LEG_POINTS);
+    expect(sc[1]).toBe(LEG_POINTS);
+    expect(sc[2]).toBe(LEG_POINTS);
   });
 });

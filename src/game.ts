@@ -1,8 +1,8 @@
 import {
   CAUSE, COLOR, EMOJI, FONT, H, K, LEG_POINTS, LY, PREV, PROBE_COST, RING_NAME, SITE_URL, W, type Kind,
 } from './config';
-import { generateDay, practiceLevel, validPos } from './levels';
-import { legScore, simulate, type Level, type Placed, type SimResult } from './physics';
+import { generateDay, practiceLevel, tutorialParts, validPos } from './levels';
+import { legScore, simulate, type Level, type Point, type Placed, type SimResult } from './physics';
 import {
   drawBody, drawCross, drawLabel, drawRings, drawRock, drawShip, iconCanvas, makeStarfield, reduceMotion,
 } from './render';
@@ -55,7 +55,8 @@ let pulses: { x: number; y: number; l: number }[] = [];
 let popups: Popup[] = [];
 let flights: Record<number, SimResult> = {};
 let stats = store.stats();
-let mode: 'daily' | 'practice' = 'daily';
+type Mode = 'daily' | 'practice' | 'tutorial';
+let mode: Mode = 'daily';
 const practice = {
   level: practiceLevel(),
   leg: { placed: [], done: false, res: null } as LegState,
@@ -63,9 +64,23 @@ const practice = {
   best: 0,
 };
 /** The level and leg currently on screen (a daily leg or the practice level). */
-const lvNow = (): Level => (mode === 'practice' ? practice.level : levels![cur]);
-const legNow = (): LegState => (mode === 'practice' ? practice.leg : day.legs[cur]);
-const flightKey = () => (mode === 'practice' ? -1 : cur);
+
+/* The first-visit tutorial: three short flights with a coach bubble on the map. */
+type TutStep = 'place1' | 'launch1' | 'land1' | 'place2' | 'launch2' | 'land2' | 'place3' | 'launch3' | 'done';
+const TUT = tutorialParts();
+const tut = {
+  part: 0,
+  step: 'place1' as TutStep,
+  leg: { placed: [], done: false, res: null } as LegState,
+  /** Why the last tutorial flight failed, if it did. */
+  miss: '',
+};
+/** How close (world units) a drop must be to a tutorial target to snap onto it. */
+const SNAP = 70;
+
+const lvNow = (): Level => (mode === 'practice' ? practice.level : mode === 'tutorial' ? TUT[tut.part].lv : levels![cur]);
+const legNow = (): LegState => (mode === 'practice' ? practice.leg : mode === 'tutorial' ? tut.leg : day.legs[cur]);
+const flightKey = () => (mode === 'practice' ? -1 : mode === 'tutorial' ? -2 : cur);
 
 /** The latest probe flight on the leg on screen, if one was sent and the leg is not flown yet. */
 function probePath(): SimResult | null {
@@ -83,6 +98,7 @@ const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt
 
 function saveDay(): void {
   if (mode === 'practice') { practice.leg.placed = placed; return; }
+  if (mode === 'tutorial') { tut.leg.placed = placed; return; }
   day.legs[cur].placed = placed;
   store.saveDay(day);
 }
@@ -145,6 +161,17 @@ function draw(t: number): void {
 
   if (showSolution && solutionRun?.P) strokePath(solutionRun.P, solutionRun.cnt, 'rgba(125,255,168,.7)', 4, [10, 10]);
 
+  if (mode === 'tutorial' && !leg.done && !fly) {
+    TUT[tut.part].targets.forEach((tp, i) => {
+      if (placed.some((p) => p.i === i && p.x === tp.x && p.y === tp.y) || drag?.i === i && drag.on && drag.x === tp.x && drag.y === tp.y) return;
+      const k = lv.inv[i], pulse = 0.5 + 0.5 * Math.sin(t * 4);
+      c.save();
+      c.setLineDash([8, 8]); c.lineDashOffset = -t * 20;
+      c.strokeStyle = `rgba(255,255,255,${0.55 + 0.35 * pulse})`; c.lineWidth = 3;
+      c.beginPath(); c.arc(tp.x, tp.y, K[k].r + 10 + pulse * 4, 0, 7); c.stroke();
+      c.restore();
+    });
+  }
   const probe = fly ? null : probePath();
   if (probe?.P) {
     strokePath(probe.P, probe.cnt, 'rgba(95,227,255,.6)', 3, [6, 10]);
@@ -197,6 +224,7 @@ function draw(t: number): void {
   }
   pulses = pulses.filter((r) => (r.l -= 1 / 60) > 0);
   for (const r of pulses) {
+    if (r.l > 1) continue; // a delayed pulse that has not started yet
     c.globalAlpha = Math.min(1, r.l); c.strokeStyle = '#7dffa8'; c.lineWidth = 4;
     c.beginPath(); c.arc(r.x, r.y, K.home.r + (1 - r.l) * 160, 0, 7); c.stroke();
   }
@@ -267,8 +295,8 @@ function renderModes(): void {
   document.querySelectorAll<HTMLButtonElement>('#modes button[data-m]').forEach((b) => {
     b.setAttribute('aria-pressed', String(b.dataset.m === mode));
   });
-  $('legs').hidden = mode === 'practice';
-  $('drawerL').textContent = mode === 'practice' ? 'Practice' : 'Today';
+  $('legs').hidden = mode !== 'daily';
+  $('drawerL').textContent = mode === 'practice' ? 'Practice' : mode === 'tutorial' ? 'Tutorial' : 'Today';
   const done = day.legs.filter((g) => g.done).length;
   const total = day.legs.reduce((t, g) => t + (g.res?.sc ?? 0), 0);
   $('todaySub').textContent = done === 3 ? `${total.toLocaleString('en-US')} / 1,500` : done ? `${done} of 3 legs done` : 'Daily puzzle';
@@ -299,12 +327,14 @@ function renderTray(): void {
   $<HTMLButtonElement>('launch').disabled = leg.done || !!fly;
   $<HTMLButtonElement>('clear').disabled = leg.done || !!fly;
   $<HTMLButtonElement>('probe').disabled = leg.done || !!fly;
+  $('probe').hidden = mode === 'tutorial';
+  $('launch').classList.toggle('nudge', mode === 'tutorial' && tut.step.startsWith('launch') && !fly);
   $('launch').textContent = leg.done ? 'Launched' : 'Launch';
 }
 
 function renderCard(): void {
   const leg = legNow(), card = $('card'), peek = $('peek');
-  if (!leg.done || !leg.res || fly) { hideCard(); return; }
+  if (!leg.done || !leg.res || fly || mode === 'tutorial') { hideCard(); return; }
   const r = leg.res;
   card.hidden = false; peek.hidden = false;
   card.classList.toggle('tuck', cardTucked);
@@ -345,9 +375,101 @@ function popCard(): void {
   renderCard();
 }
 
+/* ---------- tutorial ---------- */
+function startTutorial(): void {
+  if (fly || !levels) return;
+  mode = 'tutorial';
+  showSolution = false;
+  solutionRun = null;
+  hideCard();
+  tutPart(0, []);
+}
+
+/** Load a tutorial part, keeping any objects already placed (part 2 reuses part 1's planet). */
+function tutPart(n: number, keep: Placed[]): void {
+  tut.part = n;
+  tut.step = (['place1', 'place2', 'place3'] as const)[n];
+  tut.miss = '';
+  tut.leg = { placed: keep, done: false, res: null };
+  placed = keep.map((p) => ({ ...p }));
+  delete flights[-2];
+  probeRun = null;
+  tutCheck();
+  refresh();
+}
+
+/** The tutorial target a drag at x, y snaps onto, if it is close enough and free. */
+function tutTarget(i: number, x: number, y: number): Point | null {
+  if (mode !== 'tutorial') return null;
+  const t = TUT[tut.part].targets[i];
+  if (!t || Math.hypot(t.x - x, t.y - y) > SNAP) return null;
+  return validPos(lvNow(), placed, lvNow().inv[i], t.x, t.y) ? t : null;
+}
+
+const onTargets = () => TUT[tut.part].targets.every((t, i) => placed.some((p) => p.i === i && p.x === t.x && p.y === t.y));
+
+/** Move between "place the objects" and "now launch" as objects go on and off their targets. */
+function tutCheck(): void {
+  if (mode !== 'tutorial' || tut.leg.done) return;
+  const n = tut.part + 1;
+  tut.step = (onTargets() ? `launch${n}` : `place${n}`) as TutStep;
+}
+
+function coachAction(): void {
+  if (tut.miss) {
+    tut.miss = '';
+    tut.leg = { placed: tut.leg.placed, done: false, res: null };
+    placed = tut.leg.placed.map((p) => ({ ...p }));
+    delete flights[-2];
+    tutCheck();
+    refresh();
+  } else if (tut.step === 'land1') tutPart(1, tut.leg.placed);
+  else if (tut.step === 'land2') tutPart(2, []);
+  else if (tut.step === 'done') setMode('daily');
+}
+
+let coachShown = '';
+function renderCoach(): void {
+  const coach = $('coach');
+  if (mode !== 'tutorial') { coach.hidden = true; coachShown = ''; return; }
+  const r = tut.leg.res;
+  const rings = r && r.zp ? ` Its rings added +${r.zp}.` : '';
+  const text: Record<TutStep, string> = {
+    place1: 'Get your ship home. Drag the planet onto the dotted circle. Its gravity bends your path.',
+    launch1: 'The green line shows how your flight starts. It curves toward home now. Hit Launch!',
+    land1: `Home! Landing is worth 200 points.${rings}`,
+    place2: 'Every object has three rings. The deeper you fly through them, the more points. Move the planet to the new circle.',
+    launch2: 'Now you skim its inner ring. Launch!',
+    land2: `${r?.sc ?? 0} / 500, a perfect leg. Inner rings pay the most.`,
+    place3: 'Most legs give you more than one object. Ring points are split between them, so place them all. Don\'t touch the sun: it burns.',
+    launch3: 'Both placed. Launch!',
+    done: `${r?.sc ?? 0} / 500. You're ready: three new legs every day, one launch each. Not sure? A probe shows the whole path for −50.`,
+  };
+  const msg = tut.miss ? `${tut.miss}. Put everything on the circles and try again.` : text[tut.step];
+  const go = tut.miss ? 'Try again' : tut.step === 'done' ? "Play today's puzzle" : tut.step.startsWith('land') ? 'Next' : '';
+  $('coachN').textContent = tut.step === 'done' && !tut.miss ? 'Tutorial complete' : `Tutorial ${tut.part + 1} of 3`;
+  $('coachT').textContent = msg;
+  const goB = $<HTMLButtonElement>('coachGo');
+  goB.hidden = !go; goB.textContent = go;
+  $('coachAlt').hidden = tut.step !== 'done' || !!tut.miss;
+  $('coachSkip').hidden = tut.step === 'done' && !tut.miss;
+  coach.hidden = false;
+  coach.classList.toggle('away', !!fly);
+  // Pop the bubble in again whenever its message changes.
+  if (coachShown !== msg) {
+    coachShown = msg;
+    coach.classList.remove('pop'); void coach.offsetWidth; coach.classList.add('pop');
+  }
+}
+
 function refresh(): void {
   preview = legNow().done ? null : simulate(lvNow(), placed, true);
   renderModes(); renderLegs(); renderTray(); renderCard();
+  renderCoach();
+  if (mode === 'tutorial') {
+    $('story').textContent = `Tutorial, part ${tut.part + 1} of 3. Follow the tips on the map.`;
+    return;
+  }
   if (mode === 'practice') {
     const record = practice.tries ? ` Tries: ${practice.tries} · Best: ${practice.best}.` : '';
     $('story').textContent = `Practice. Launch as many times as you like; nothing here counts toward your streak.${record}`;
@@ -374,7 +496,7 @@ function goLeg(i: number): void {
   refresh();
 }
 
-function changed(): void { saveDay(); refresh(); }
+function changed(): void { saveDay(); tutCheck(); refresh(); }
 
 function setMode(m: 'daily' | 'practice'): void {
   if (fly || m === mode || !levels) return;
@@ -414,6 +536,10 @@ function startDrag(e: PointerEvent, i: number, from: Drag['from'], orig: Placed 
 
 function autoPlace(i: number): Placed | null {
   const lv = lvNow(), k = lv.inv[i];
+  if (mode === 'tutorial') {
+    const t = TUT[tut.part].targets[i];
+    if (validPos(lv, placed, k, t.x, t.y)) return { i, x: t.x, y: t.y };
+  }
   for (let r = 0; r < 600; r += 30) {
     for (let a = 0; a < 12; a++) {
       const x = W / 2 + Math.cos(a * Math.PI / 6 + i) * r, y = H / 2 + Math.sin(a * Math.PI / 6 + i) * r;
@@ -435,6 +561,8 @@ function moveDrag(dt: number): void {
   const [tx, ty] = dragTarget(drag), k = 1 - Math.exp(-dt * 22);
   drag.ox += (tx - drag.ox) * k; drag.oy += (ty - drag.oy) * k;
   drag.x = drag.fx + drag.ox; drag.y = drag.fy + drag.oy;
+  const t = tutTarget(drag.i, drag.x, drag.y);
+  if (t) { drag.x = t.x; drag.y = t.y; }
   drag.inside = drag.x > 0 && drag.x < W && drag.y > 0 && drag.y < H;
   drag.ok = drag.inside && validPos(lvNow(), placed, lvNow().inv[drag.i], drag.x, drag.y);
 }
@@ -573,6 +701,9 @@ function bindInput(): void {
     renderCard();
   });
   $('probe').addEventListener('click', sendProbe);
+  $('coachSkip').addEventListener('click', () => setMode('daily'));
+  $('coachGo').addEventListener('click', coachAction);
+  $('coachAlt').addEventListener('click', () => setMode('practice'));
   $('tuckB').addEventListener('click', () => setTucked(true));
   $('peek').addEventListener('click', () => setTucked(false));
   $('nextB').addEventListener('click', () => {
@@ -590,6 +721,7 @@ function launch(): void {
   sfx.launch();
   renderTray();
   hideCard();
+  if (mode === 'tutorial') renderCoach();
 }
 
 /** Fly a probe along the whole current path. It costs PROBE_COST on this leg's final score. */
@@ -623,6 +755,7 @@ function finishFlight(): void {
   const leg = legNow(), { sc, pp } = legScore(r.sc, leg.probes ?? 0);
   const res: LegResult = { o: r.o, d: Math.round(r.d * 10) / 10, zp: r.zp, hp: r.hp, sc, ...(pp ? { pp } : {}) };
   if (mode === 'practice') practice.leg = { ...leg, placed, done: true, res };
+  else if (mode === 'tutorial') tut.leg = { ...leg, placed, done: true, res };
   else day.legs[cur] = { ...leg, placed, done: true, res };
   flights[flightKey()] = r;
   const x = r.P![(r.cnt - 1) * 2], y = r.P![(r.cnt - 1) * 2 + 1];
@@ -641,6 +774,12 @@ function finishFlight(): void {
       if (r.o === 'eaten') sfx.swallowed(); else sfx.crash();
     } else sfx.drift();
     vibrate(40);
+  }
+  if (mode === 'tutorial') {
+    if (r.o === 'land') tut.step = tut.part === 0 ? 'land1' : tut.part === 1 ? 'land2' : 'done';
+    else tut.miss = CAUSE[r.o];
+    refresh();
+    return;
   }
   if (mode === 'practice') {
     practice.tries++;
@@ -738,29 +877,9 @@ function bindModals(): void {
   addEventListener('keydown', (e) => {
     if (e.key === 'Escape') document.querySelectorAll<HTMLElement>('.modal').forEach((m) => { m.hidden = true; });
   });
-  $('helpB').addEventListener('click', () => open('helpM'));
+  $('helpB').addEventListener('click', startTutorial);
   $('statB').addEventListener('click', openStats);
   $('sndB').addEventListener('click', () => { unlockAudio(); updateSound(!soundOn()); sfx.toggle(); });
-
-  const objects: [Kind | 'rock' | 'neb', string, string][] = [
-    ['planet', 'Planet', 'Medium pull, short range. Good for gentle curves.'],
-    ['sun', 'Sun', 'Strong pull that reaches far. Touching it ends the flight.'],
-    ['hole', 'Black hole', 'Weak far away, huge up close. Slingshot past it or fall in.'],
-    ['rep', 'Repulsor', 'Pushes you away. Shows up on some days.'],
-    ['rock', 'Asteroids', 'Crash on contact.'],
-    ['neb', 'Nebula', 'Slows you down while you are inside.'],
-    ['fixed', 'Fixed planet', "Pulls like a planet. You can't move it."],
-    ['home', 'Home', 'Touch it to land. It pulls a little too.'],
-  ];
-  for (const [k, name, text] of objects) {
-    const el = document.createElement('div');
-    el.className = 'obj';
-    el.appendChild(iconCanvas(k));
-    const tx = document.createElement('div');
-    tx.innerHTML = `<b>${name}</b><small>${text}</small>`;
-    el.appendChild(tx);
-    $('objs').appendChild(el);
-  }
 }
 
 function updateSound(on: boolean): void {
@@ -794,7 +913,7 @@ async function loadDay(): Promise<void> {
   $('load').hidden = true;
   $('stage').style.visibility = '';
   layout();
-  goLeg(next < 0 ? 0 : next);
+  if (mode === 'tutorial') { cur = next < 0 ? 0 : next; refresh(); } else goLeg(next < 0 ? 0 : next);
 }
 
 export function startGame(): void {
@@ -804,8 +923,7 @@ export function startGame(): void {
   bindModals();
   new ResizeObserver(layout).observe($('wrap'));
   requestAnimationFrame(frame);
-  if (!store.seenHelp()) { store.markHelpSeen(); open('helpM'); }
-  void loadDay();
+  void loadDay().then(() => { if (!store.seenHelp()) { store.markHelpSeen(); startTutorial(); } });
   // Roll over to the next puzzle at local midnight.
   setInterval(() => {
     countdown();

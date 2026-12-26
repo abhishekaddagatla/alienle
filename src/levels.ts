@@ -156,3 +156,24 @@ export async function generateDay(date: string, onProgress?: (done: number) => v
   onProgress?.(3);
   return out;
 }
+
+/** One part of the tutorial: a fixed level and where each of its objects should go. */
+export interface TutorialPart { lv: Level; targets: Point[] }
+
+/**
+ * The first-visit tutorial, in three short flights. The target spots were
+ * found by search and are checked in the tests:
+ * 1. one planet that bends the path home through its outer ring,
+ * 2. the same planet moved so the path goes through its inner ring,
+ * 3. a planet and a sun, both through their inner rings.
+ */
+export function tutorialParts(): TutorialPart[] {
+  const open = (inv: Placeable[]): Level => ({
+    L: { x: 170, y: 1010 }, a: -1.25, home: { x: 780, y: 300 }, rocks: [], neb: null, fixed: [], inv,
+  });
+  return [
+    { lv: open(['planet']), targets: [{ x: 390, y: 910 }] },
+    { lv: open(['planet']), targets: [{ x: 450, y: 550 }] },
+    { lv: open(['planet', 'sun']), targets: [{ x: 160, y: 810 }, { x: 340, y: 750 }] },
+  ];
+}
