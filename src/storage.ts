@@ -13,6 +13,8 @@ export interface LegState {
   probes?: number; probeAt?: Placed[];
 }
 export interface DayState { date: string; legs: LegState[] }
+/** A secret-mode run: endless generated levels, one launch each. */
+export interface EndlessSave { seed: string; n: number; lv: Level; leg: LegState; total: number; played: number; landed: number }
 export interface Stats { played: number; streak: number; best: number; last: string | null; landed: number; top?: number }
 
 function get<T>(key: string): T | null {
@@ -39,6 +41,10 @@ export const store = {
   seenHelp: () => !!get<number>('seen'),
   markHelpSeen: () => set('seen', 1),
   railCollapsed: () => !!get<boolean>('rail'),
+  secretUnlocked: () => !!get<boolean>('secret'),
+  unlockSecret: () => set('secret', true),
+  endless: () => get<EndlessSave>('endless'),
+  saveEndless: (e: EndlessSave) => set('endless', e),
   saveRailCollapsed: (v: boolean) => set('rail', v),
 };
 
